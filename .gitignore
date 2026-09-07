@@ -1,7 +1,9 @@
-# Python
+# Virtual environment
+.venv/
+
+# Python cache
 __pycache__/
 *.py[cod]
-.venv/
 
 # Testing and linting
 .pytest_cache/
