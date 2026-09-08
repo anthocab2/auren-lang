@@ -5,26 +5,31 @@ implemented in Python, with a planned runtime for 2D games.
 
 ## Goal
 
-Auren aims to provide general programming fundamentals and
+Build a language with general programming fundamentals and
 tools for creating small 2D games without requiring Godot.
 
 - Source file extension: `.aur`
 - Keywords: English
-- Interpreter: Python
-- Future graphics runtime: pygame-ce
+- Implementation: Python
+- Planned graphics runtime: pygame-ce
 
-## Status
+## Current Status
 
-Project setup. The interpreter is not implemented yet.
+Implemented:
 
-All language examples below describe planned behavior.
+- Lexer with line and column tracking.
+- Integer literals, identifiers, and comments.
+- Tokens for arithmetic, parentheses, declarations, and output.
+- Parser and abstract syntax tree.
+- Arithmetic precedence and unary signs.
+- Syntax errors with source locations.
+- Automated lexer and parser tests.
 
-## First Milestone
+The interpreter, command-line interface, and graphics runtime
+are not implemented yet. Programs can be tokenized and parsed,
+but they cannot be executed yet.
 
-Execute programs containing numeric variables, arithmetic
-expressions, parentheses, comments, and console output.
-
-Proposed syntax:
+## Current Syntax
 
 ```text
 let health = 100
@@ -33,15 +38,35 @@ let damage = 25
 show health - damage
 ```
 
-Expected output:
+Supported syntax:
 
-```text
-75
-```
+- Declarations: `let name = expression`
+- Output: `show expression`
+- Arithmetic: `+`, `-`, `*`, `/`
+- Unary signs: `-5`, `+5`
+- Grouping: `(2 + 3) * 4`
+- Comments: `# comment`
 
-## Development Environment
+Statements are separated by newlines.
+The final statement does not require a trailing newline.
 
-From the repository directory, create a virtual environment:
+Names use ASCII letters, digits, and underscores, and cannot
+start with a digit. Keywords are case-sensitive.
+
+Numeric literals currently contain integer digits only.
+Decimal literals and strings are not supported yet.
+
+Indentation currently has no meaning. Block syntax will be
+introduced with control flow.
+
+Variable existence, duplicate declarations, and arithmetic
+behavior will be specified and checked in the interpreter stage.
+
+## Development Setup
+
+Requires Python 3.10 or newer.
+
+Create a virtual environment:
 
 ```bash
 python3 -m venv .venv
@@ -53,32 +78,38 @@ Activate it:
 source .venv/bin/activate
 ```
 
-Deactivate it:
+Run all tests from the repository root:
 
 ```bash
-deactivate
+PYTHONPATH=src python -m unittest discover -s tests -v
 ```
 
-The virtual environment is local and must not be committed.
+Tests currently use Python's built-in unittest module.
+No third-party dependencies are required for this stage.
 
-## Roadmap
+## Project Layout
 
-1. Define the first milestone's syntax and execution rules.
-2. Implement a lexer to recognize tokens.
-3. Implement a parser to build the program structure.
-4. Implement an interpreter and command-line interface.
-5. Test valid programs and error cases.
-6. Add conditions, loops, functions, and collections.
-7. Build a small 2D runtime.
-8. Create a playable demonstration written in Auren.
+- `src/auren/tokens.py`: token definitions.
+- `src/auren/lexer.py`: source text scanning.
+- `src/auren/ast_nodes.py`: program structure.
+- `src/auren/parser.py`: syntax analysis.
+- `tests/`: automated tests.
+
+## Next Milestones
+
+1. Define runtime rules and implement the interpreter.
+2. Add a command-line interface for `.aur` files.
+3. Add conditions, loops, functions, and collections progressively.
+4. Build a small 2D runtime.
+5. Create a playable demonstration written in Auren.
 
 ## Working Principles
 
 - Explain each implementation step.
 - Keep syntax clear and consistent.
-- Build and verify features progressively.
+- Verify features before expanding the language.
 - Keep the language core separate from graphics.
-- Distinguish planned features from implemented features.
+- Distinguish implemented features from planned features.
 - Maintain documentation and version history.
 
 ## Author

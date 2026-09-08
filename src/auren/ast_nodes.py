@@ -1,0 +1,64 @@
+"""Abstract syntax tree nodes for Auren."""
+
+from dataclasses import dataclass
+
+from auren.tokens import Token
+
+
+@dataclass(frozen=True)
+class Number:
+    """A numeric literal."""
+
+    token: Token
+
+
+@dataclass(frozen=True)
+class Variable:
+    """A reference to a variable."""
+
+    name: Token
+
+
+@dataclass(frozen=True)
+class Unary:
+    """An operator applied to one expression."""
+
+    operator: Token
+    operand: "Expression"
+
+
+@dataclass(frozen=True)
+class Binary:
+    """An operator applied to two expressions."""
+
+    left: "Expression"
+    operator: Token
+    right: "Expression"
+
+
+Expression = Number | Variable | Unary | Binary
+
+
+@dataclass(frozen=True)
+class LetStatement:
+    """Declare a variable with an initial value."""
+
+    name: Token
+    value: Expression
+
+
+@dataclass(frozen=True)
+class ShowStatement:
+    """Display the value of an expression."""
+
+    expression: Expression
+
+
+Statement = LetStatement | ShowStatement
+
+
+@dataclass(frozen=True)
+class Program:
+    """An ordered collection of statements."""
+
+    statements: tuple[Statement, ...]
