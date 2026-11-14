@@ -115,3 +115,9 @@ No third-party dependencies are required for this stage.
 ## Author
 
 Anthony Caban — [anthocab2](https://github.com/anthocab2)
+
+## Reproducibility and attribution
+
+The current lexer/parser stage uses the Python standard library. The test command above runs from a clean checkout without installing third-party packages. Parsing the sample syntax produces an AST; it does not execute the program.
+
+Documentation review assisted by Codex; this note makes no claim about authorship of earlier code.
