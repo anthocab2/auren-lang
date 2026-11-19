@@ -1,35 +1,40 @@
 # Auren
 
-An experimental programming language focused on readability,
-implemented in Python, with a planned runtime for 2D games.
-
-## Goal
-
-Build a language with general programming fundamentals and
-tools for creating small 2D games without requiring Godot.
+An experimental general-purpose programming language focused on readability,
+implemented in Python. Its future specialization is 2D game programming
+through an existing library. Auren is not a project to build its own game engine.
 
 - Source file extension: `.aur`
-- Keywords: English
-- Implementation: Python
-- Planned graphics runtime: pygame-ce
+- Keywords: English, case-sensitive
+- Implementation: Python 3.10 or newer
+- Dependencies for the current language core: Python standard library only
 
 ## Current Status
 
 Implemented:
 
-- Lexer with line and column tracking.
-- Integer literals, identifiers, and comments.
-- Tokens for arithmetic, parentheses, declarations, and output.
-- Parser and abstract syntax tree.
-- Arithmetic precedence and unary signs.
-- Syntax errors with source locations.
-- Automated lexer and parser tests.
+- Lexer and parser with line and column diagnostics.
+- An abstract syntax tree and a numeric interpreter.
+- Integer literals, variables, arithmetic, parentheses, and unary signs.
+- `let` declarations and `show` output.
+- A CLI to execute UTF-8 source files, with controlled source and input errors.
+- Automated lexer, parser, interpreter, and real CLI subprocess tests.
 
-The interpreter, command-line interface, and graphics runtime
-are not implemented yet. Programs can be tokenized and parsed,
-but they cannot be executed yet.
+Auren currently executes numeric programs. It is not a complete language and
+cannot run games yet. Conditions, loops, functions, collections, reassignment,
+decimal literals, strings, bool/null values, modules, and graphics are not
+implemented. No performance claims have been established.
 
-## Current Syntax
+## Run a Program
+
+From the checkout root, use the existing virtual environment:
+
+```bash
+source .venv/bin/activate
+PYTHONPATH=src python -m auren run examples/health.aur
+```
+
+The example contains:
 
 ```text
 let health = 100
@@ -38,54 +43,63 @@ let damage = 25
 show health - damage
 ```
 
-Supported syntax:
+It prints `75` followed by a newline, leaves stderr empty, and exits with code 0.
 
-- Declarations: `let name = expression`
-- Output: `show expression`
-- Arithmetic: `+`, `-`, `*`, `/`
-- Unary signs: `-5`, `+5`
-- Grouping: `(2 + 3) * 4`
-- Comments: `# comment`
-
-Statements are separated by newlines.
-The final statement does not require a trailing newline.
-
-Names use ASCII letters, digits, and underscores, and cannot
-start with a digit. Keywords are case-sensitive.
-
-Numeric literals currently contain integer digits only.
-Decimal literals and strings are not supported yet.
-
-Indentation currently has no meaning. Block syntax will be
-introduced with control flow.
-
-Variable existence, duplicate declarations, and arithmetic
-behavior will be specified and checked in the interpreter stage.
-
-## Development Setup
-
-Requires Python 3.10 or newer.
-
-Create a virtual environment:
+Help:
 
 ```bash
-python3 -m venv .venv
+PYTHONPATH=src python -m auren --help
 ```
 
-Activate it:
+There is no installed `auren` command at this stage; use `python -m auren`
+with `PYTHONPATH=src`. File paths are relative to the caller's current working
+directory, or may be absolute. The CLI does not change that directory.
+
+## Language Core
+
+- Statements are separated by newlines; a final newline is optional.
+- `#` starts a comment. Blank lines, comments, and empty files are valid.
+- `let name = expression` declares a variable for this program execution.
+  Previous declarations can be referenced in later expressions. Redeclaring
+  a name is an error; assignment is not supported.
+- `show expression` prints one numeric value and a newline.
+- Literals contain integer digits only. Names use ASCII letters, digits,
+  and underscores and cannot start with a digit. Indentation has no meaning.
+- Unary `+` and `-` bind most tightly, then `*` and `/`, then `+` and `-`.
+  Binary operators at the same precedence associate left to right;
+  parentheses override precedence.
+- Integer addition, subtraction, and multiplication produce integers.
+  `/` is real division: `7 / 2` prints `3.5`; `8 / 2` prints `4.0`.
+  Division results can participate in later calculations and retain float
+  formatting (for example, `(7 / 2) * 2` prints `7.0`).
+- Every execution starts with a fresh variable environment, including when
+  an `Interpreter` instance is reused after success or failure.
+
+Source errors include the file path, line, column, and message on stderr
+and produce a nonzero exit code. Undefined names point to the use, duplicate
+declarations to the repeated name, and division by zero to the `/` operator.
+Reading a missing file, a directory, or invalid UTF-8 produces an input
+error without an invented source location. Runtime errors stop remaining
+statements; previously printed output is retained. Execution is not
+transactional. The interpreter is not a security sandbox.
+
+See [the core specification](docs/language-core-v0.1.md) for the grammar,
+numeric semantics, and interpreter API. Python's integer string conversion
+limits and exceptions from floating-point conversion are reported as source
+errors; no host conversion limits are disabled.
+
+## Development Setup and Tests
+
+Requires Python 3.10 or newer. If this is a new checkout without `.venv`,
+create it once with `python3 -m venv .venv`. Reuse an existing environment.
+No third-party packages are required.
+
+From the checkout root:
 
 ```bash
 source .venv/bin/activate
-```
-
-Run all tests from the repository root:
-
-```bash
 PYTHONPATH=src python -m unittest discover -s tests -v
 ```
-
-Tests currently use Python's built-in unittest module.
-No third-party dependencies are required for this stage.
 
 ## Project Layout
 
@@ -93,15 +107,17 @@ No third-party dependencies are required for this stage.
 - `src/auren/lexer.py`: source text scanning.
 - `src/auren/ast_nodes.py`: program structure.
 - `src/auren/parser.py`: syntax analysis.
-- `tests/`: automated tests.
+- `src/auren/interpreter.py`: numeric AST evaluation with isolated runs.
+- `src/auren/cli.py` and `__main__.py`: CLI and module entry point.
+- `examples/health.aur`: executable numeric example.
+- `tests/`: automated tests using Python's built-in `unittest`.
 
-## Next Milestones
+## Future Work
 
-1. Define runtime rules and implement the interpreter.
-2. Add a command-line interface for `.aur` files.
-3. Add conditions, loops, functions, and collections progressively.
-4. Build a small 2D runtime.
-5. Create a playable demonstration written in Auren.
+Further language features and 2D library integration require separate work.
+Arcade and pygame-ce are candidates pending evaluation, not dependencies
+selected or installed for this milestone. Graphics, physics, scenes,
+editors, and game-engine integration are outside the current core.
 
 ## Working Principles
 
@@ -118,6 +134,19 @@ Anthony Caban — [anthocab2](https://github.com/anthocab2)
 
 ## Reproducibility and attribution
 
-The current lexer/parser stage uses the Python standard library. The test command above runs from a clean checkout without installing third-party packages. Parsing the sample syntax produces an AST; it does not execute the program.
+The lexer, parser, numeric interpreter, and CLI use the Python standard library.
+From the checkout root, activate the existing virtual environment and run:
+
+```bash
+source .venv/bin/activate
+PYTHONPATH=src python -m unittest discover -s tests -v
+PYTHONPATH=src python -m auren run examples/health.aur
+```
+
+The tests cover lexing, parsing, numeric interpretation, and real CLI processes.
+Parsing source produces an AST; the interpreter evaluates that AST, and the CLI
+executes UTF-8 source files. The health example prints `75` followed by a newline,
+with empty stderr and exit code 0. This milestone adds no third-party dependencies.
+2D games and graphics integration remain future work pending library evaluation.
 
 Documentation review assisted by Codex; this note makes no claim about authorship of earlier code.

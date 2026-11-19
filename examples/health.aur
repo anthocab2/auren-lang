@@ -1,0 +1,4 @@
+let health = 100
+let damage = 25
+
+show health - damage
