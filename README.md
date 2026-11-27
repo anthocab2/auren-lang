@@ -9,6 +9,34 @@ through an existing library. Auren is not a project to build its own game engine
 - Implementation: Python 3.10 or newer
 - Dependencies for the current language core: Python standard library only
 
+## See it run
+
+The CLI runs source through a lexer, parser/AST, and numeric interpreter.
+From the checkout root, with Python 3.10 or newer available as `python`:
+
+**Linux / macOS**
+
+```bash
+PYTHONPATH=src python -m auren run examples/health.aur
+```
+
+**Windows PowerShell**
+
+```powershell
+$env:PYTHONPATH = "src"
+python -m auren run examples/health.aur
+```
+
+Output:
+
+```text
+75
+```
+
+No package installation, service, credentials, or existing virtual environment
+is required for this example. Use `python3` instead if that is your Python
+3.10+ command. Graphics and 2D games are future work.
+
 ## Current Status
 
 Implemented:
@@ -27,10 +55,10 @@ implemented. No performance claims have been established.
 
 ## Run a Program
 
-From the checkout root, use the existing virtual environment:
+From the checkout root, use the command for your shell in [See it run](#see-it-run).
+If you already use a virtual environment, activate it first. For Linux / macOS:
 
 ```bash
-source .venv/bin/activate
 PYTHONPATH=src python -m auren run examples/health.aur
 ```
 
@@ -90,16 +118,18 @@ errors; no host conversion limits are disabled.
 
 ## Development Setup and Tests
 
-Requires Python 3.10 or newer. If this is a new checkout without `.venv`,
-create it once with `python3 -m venv .venv`. Reuse an existing environment.
+Requires Python 3.10 or newer. A virtual environment is optional; create one
+with `python -m venv .venv` if desired, or reuse an existing environment.
 No third-party packages are required.
 
 From the checkout root:
 
 ```bash
-source .venv/bin/activate
 PYTHONPATH=src python -m unittest discover -s tests -v
 ```
+
+In PowerShell, set `$env:PYTHONPATH = "src"` and run
+`python -m unittest discover -s tests -v`.
 
 ## Project Layout
 
@@ -135,13 +165,8 @@ Anthony Caban — [anthocab2](https://github.com/anthocab2)
 ## Reproducibility and attribution
 
 The lexer, parser, numeric interpreter, and CLI use the Python standard library.
-From the checkout root, activate the existing virtual environment and run:
-
-```bash
-source .venv/bin/activate
-PYTHONPATH=src python -m unittest discover -s tests -v
-PYTHONPATH=src python -m auren run examples/health.aur
-```
+Execution and test commands are in [See it run](#see-it-run) and
+[Development Setup and Tests](#development-setup-and-tests).
 
 The tests cover lexing, parsing, numeric interpretation, and real CLI processes.
 Parsing source produces an AST; the interpreter evaluates that AST, and the CLI
