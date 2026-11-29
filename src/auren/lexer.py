@@ -6,10 +6,21 @@ from auren.tokens import Token, TokenType
 KEYWORDS = {
     "let": TokenType.LET,
     "show": TokenType.SHOW,
+    "true": TokenType.TRUE,
+    "false": TokenType.FALSE,
+    "if": TokenType.IF,
+    "else": TokenType.ELSE,
+    "end": TokenType.END,
 }
 
 SYMBOLS = {
     "=": TokenType.EQUAL,
+    "==": TokenType.EQUAL_EQUAL,
+    "!=": TokenType.BANG_EQUAL,
+    "<": TokenType.LESS,
+    "<=": TokenType.LESS_EQUAL,
+    ">": TokenType.GREATER,
+    ">=": TokenType.GREATER_EQUAL,
     "+": TokenType.PLUS,
     "-": TokenType.MINUS,
     "*": TokenType.STAR,
@@ -98,6 +109,14 @@ def tokenize(source: str) -> list[Token]:
             lexeme = source[start:index]
             token_type = KEYWORDS.get(lexeme, TokenType.IDENTIFIER)
             tokens.append(Token(token_type, lexeme, line, start_column))
+            continue
+
+        # Prefer two-character comparisons to their one-character prefixes.
+        pair = source[index:index + 2]
+        if len(pair) == 2 and pair in SYMBOLS:
+            tokens.append(Token(SYMBOLS[pair], pair, line, column))
+            index += 2
+            column += 2
             continue
 
         token_type = SYMBOLS.get(character)

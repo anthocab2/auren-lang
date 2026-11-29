@@ -11,7 +11,8 @@ through an existing library. Auren is not a project to build its own game engine
 
 ## See it run
 
-The CLI runs source through a lexer, parser/AST, and numeric interpreter.
+The CLI runs source through a lexer, parser/AST, and an interpreter for
+numbers, booleans, and conditionals.
 From the checkout root, with Python 3.10 or newer available as `python`:
 
 **Linux / macOS**
@@ -42,16 +43,16 @@ is required for this example. Use `python3` instead if that is your Python
 Implemented:
 
 - Lexer and parser with line and column diagnostics.
-- An abstract syntax tree and a numeric interpreter.
+- An abstract syntax tree and an interpreter for numbers and booleans.
 - Integer literals, variables, arithmetic, parentheses, and unary signs.
-- `let` declarations and `show` output.
+- `let` declarations, `show` output, comparisons, and scoped `if/else/end` blocks.
 - A CLI to execute UTF-8 source files, with controlled source and input errors.
 - Automated lexer, parser, interpreter, and real CLI subprocess tests.
 
-Auren currently executes numeric programs. It is not a complete language and
-cannot run games yet. Conditions, loops, functions, collections, reassignment,
-decimal literals, strings, bool/null values, modules, and graphics are not
-implemented. No performance claims have been established.
+Auren executes numeric programs with booleans and conditionals. It is not a
+complete language and cannot run games yet. Loops, functions, collections,
+reassignment, decimal literals, strings, null values, modules, and graphics
+are not implemented. No performance claims have been established.
 
 ## Run a Program
 
@@ -89,9 +90,9 @@ directory, or may be absolute. The CLI does not change that directory.
 - `#` starts a comment. Blank lines, comments, and empty files are valid.
 - `let name = expression` declares a variable for this program execution.
   Previous declarations can be referenced in later expressions. Redeclaring
-  a name is an error; assignment is not supported.
-- `show expression` prints one numeric value and a newline.
-- Literals contain integer digits only. Names use ASCII letters, digits,
+  a name in the same scope is an error; assignment is not supported.
+- `show expression` prints one value and a newline; booleans print as `true` or `false`.
+- Numeric literals contain integer digits only. Names use ASCII letters, digits,
   and underscores and cannot start with a digit. Indentation has no meaning.
 - Unary `+` and `-` bind most tightly, then `*` and `/`, then `+` and `-`.
   Binary operators at the same precedence associate left to right;
@@ -100,6 +101,16 @@ directory, or may be absolute. The CLI does not change that directory.
   `/` is real division: `7 / 2` prints `3.5`; `8 / 2` prints `4.0`.
   Division results can participate in later calculations and retain float
   formatting (for example, `(7 / 2) * 2` prints `7.0`).
+- Boolean literals are `true` and `false`; comparisons can be stored with `let`.
+- Arithmetic binds before `==`, `!=`, `<`, `<=`, `>`, and `>=`.
+  Unparenthesized comparison chains such as `1 < x < 10` are rejected.
+- Ordering requires two numbers. Equality requires two numbers or two booleans.
+  Boolean/number mixtures are errors; booleans cannot participate in arithmetic.
+- `if` requires a boolean and executes only the selected branch. `else` is
+  optional; `end` closes each block. Nesting is supported; indentation is visual.
+- Each branch has a local scope: it can read and shadow outer names, but its
+  declarations do not escape the branch. A shadowing initializer reads the outer
+  binding before declaring the local name.
 - Every execution starts with a fresh variable environment, including when
   an `Interpreter` instance is reused after success or failure.
 
@@ -115,6 +126,29 @@ See [the core specification](docs/language-core-v0.1.md) for the grammar,
 numeric semantics, and interpreter API. Python's integer string conversion
 limits and exceptions from floating-point conversion are reported as source
 errors; no host conversion limits are disabled.
+
+## Conditional Example
+
+`examples/health_check.aur`:
+
+```text
+let health = 100
+let damage = 25
+
+if health - damage <= 0
+    show false
+else
+    show true
+end
+```
+
+```bash
+PYTHONPATH=src python -m auren run examples/health_check.aur
+```
+
+This prints exactly `true` followed by a newline. Changing damage to 100
+prints `false` followed by a newline. Both executions leave stderr empty
+and exit with code 0. The original health example still prints `75`.
 
 ## Development Setup and Tests
 
@@ -137,7 +171,7 @@ In PowerShell, set `$env:PYTHONPATH = "src"` and run
 - `src/auren/lexer.py`: source text scanning.
 - `src/auren/ast_nodes.py`: program structure.
 - `src/auren/parser.py`: syntax analysis.
-- `src/auren/interpreter.py`: numeric AST evaluation with isolated runs.
+- `src/auren/interpreter.py`: typed AST evaluation, branch scopes, and isolated runs.
 - `src/auren/cli.py` and `__main__.py`: CLI and module entry point.
 - `examples/health.aur`: executable numeric example.
 - `tests/`: automated tests using Python's built-in `unittest`.
@@ -164,11 +198,12 @@ Anthony Caban — [anthocab2](https://github.com/anthocab2)
 
 ## Reproducibility and attribution
 
-The lexer, parser, numeric interpreter, and CLI use the Python standard library.
+The lexer, parser, interpreter, and CLI use the Python standard library.
 Execution and test commands are in [See it run](#see-it-run) and
 [Development Setup and Tests](#development-setup-and-tests).
 
-The tests cover lexing, parsing, numeric interpretation, and real CLI processes.
+The tests cover lexing, parsing, numeric and boolean interpretation, branch
+scopes, conditionals, and real CLI processes.
 Parsing source produces an AST; the interpreter evaluates that AST, and the CLI
 executes UTF-8 source files. The health example prints `75` followed by a newline,
 with empty stderr and exit code 0. This milestone adds no third-party dependencies.

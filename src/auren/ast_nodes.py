@@ -13,6 +13,13 @@ class Number:
 
 
 @dataclass(frozen=True)
+class Boolean:
+    """A true or false literal."""
+
+    token: Token
+
+
+@dataclass(frozen=True)
 class Variable:
     """A reference to a variable."""
 
@@ -36,7 +43,7 @@ class Binary:
     right: "Expression"
 
 
-Expression = Number | Variable | Unary | Binary
+Expression = Number | Boolean | Variable | Unary | Binary
 
 
 @dataclass(frozen=True)
@@ -54,7 +61,17 @@ class ShowStatement:
     expression: Expression
 
 
-Statement = LetStatement | ShowStatement
+@dataclass(frozen=True)
+class IfStatement:
+    """A boolean condition and two independently scoped branches."""
+
+    keyword: Token
+    condition: Expression
+    then_branch: tuple["Statement", ...]
+    else_branch: tuple["Statement", ...]
+
+
+Statement = LetStatement | ShowStatement | IfStatement
 
 
 @dataclass(frozen=True)
