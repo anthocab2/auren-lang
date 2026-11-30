@@ -2,6 +2,8 @@
 
 from auren.ast_nodes import (
     Binary,
+    Boolean,
+    IfStatement,
     Expression,
     LetStatement,
     Number,
@@ -14,12 +16,19 @@ from auren.ast_nodes import (
 from auren.tokens import Token, TokenType
 
 
+COMPARISONS = (
+    TokenType.EQUAL_EQUAL, TokenType.BANG_EQUAL,
+    TokenType.LESS, TokenType.LESS_EQUAL,
+    TokenType.GREATER, TokenType.GREATER_EQUAL,
+)
+
+
 class ParserError(Exception):
     """Report invalid syntax with its source location."""
 
 
 class Parser:
-    """Read tokens using the first milestone's grammar."""
+    """Read arithmetic, comparisons, and keyword-delimited blocks."""
 
     def __init__(self, tokens: list[Token]):
         if not tokens or tokens[-1].type != TokenType.EOF:
@@ -56,6 +65,9 @@ class Parser:
     def statement(self) -> Statement:
         """Recognize a declaration or output instruction."""
 
+        if self.match(TokenType.IF):
+            return self.if_statement()
+
         if self.match(TokenType.LET):
             name = self.consume(
                 TokenType.IDENTIFIER,
@@ -70,9 +82,48 @@ class Parser:
         if self.match(TokenType.SHOW):
             return ShowStatement(self.expression())
 
-        raise self.error(self.peek(), "Expected 'let' or 'show'")
+        raise self.error(self.peek(), "Expected 'let', 'show', or 'if'")
+
+    def if_statement(self) -> IfStatement:
+        """Parse if/else/end; indentation never delimits a block."""
+
+        keyword = self.previous()
+        condition = self.expression()
+        self.consume(TokenType.NEWLINE, "Expected a newline after the if condition")
+        then_branch = self.block()
+        else_branch = ()
+        if self.match(TokenType.ELSE):
+            self.consume(TokenType.NEWLINE, "Expected a newline after 'else'")
+            else_branch = self.block()
+        self.consume(TokenType.END, "Expected 'end' after the if block")
+        return IfStatement(keyword, condition, then_branch, else_branch)
+
+    def block(self) -> tuple[Statement, ...]:
+        """Read complete lines until a branch delimiter or end of input."""
+
+        statements = []
+        while self.peek().type not in (TokenType.ELSE, TokenType.END, TokenType.EOF):
+            if self.match(TokenType.NEWLINE):
+                continue
+            statements.append(self.statement())
+            if self.match(TokenType.NEWLINE):
+                continue
+            if not self.check(TokenType.EOF):
+                raise self.error(self.peek(), "Expected a newline after the statement")
+        return tuple(statements)
 
     def expression(self) -> Expression:
+        """Parse at most one comparison, below arithmetic precedence."""
+
+        expression = self.addition()
+        if self.match(*COMPARISONS):
+            operator = self.previous()
+            expression = Binary(expression, operator, self.addition())
+            if self.peek().type in COMPARISONS:
+                raise self.error(self.peek(), "Chained comparisons are not supported")
+        return expression
+
+    def addition(self) -> Expression:
         """Parse addition and subtraction."""
 
         expression = self.term()
@@ -107,6 +158,9 @@ class Parser:
 
     def primary(self) -> Expression:
         """Parse numbers, names, and parenthesized expressions."""
+
+        if self.match(TokenType.TRUE, TokenType.FALSE):
+            return Boolean(self.previous())
 
         if self.match(TokenType.NUMBER):
             return Number(self.previous())

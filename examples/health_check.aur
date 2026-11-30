@@ -1,0 +1,8 @@
+let health = 100
+let damage = 25
+
+if health - damage <= 0
+    show false
+else
+    show true
+end

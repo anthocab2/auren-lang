@@ -1,10 +1,13 @@
-"""Evaluate the numeric Auren AST independently of files and the CLI."""
+"""Evaluate the Auren AST independently of files and the CLI."""
 
+from collections import ChainMap
 import sys
 from typing import TextIO
 
 from auren.ast_nodes import (
     Binary,
+    Boolean,
+    IfStatement,
     Expression,
     LetStatement,
     Number,
@@ -18,6 +21,7 @@ from auren.tokens import Token, TokenType
 
 
 NumericValue = int | float
+Value = NumericValue | bool
 
 
 class AurenRuntimeError(Exception):
@@ -41,7 +45,7 @@ class Interpreter:
     def run(self, program: Program) -> None:
         """Run statements in order, stopping at the first runtime error."""
 
-        environment: dict[str, NumericValue] = {}
+        environment: ChainMap[str, Value] = ChainMap({})
         output = self.output if self.output is not None else sys.stdout
 
         for statement in program.statements:
@@ -50,22 +54,34 @@ class Interpreter:
     def _execute(
         self,
         statement: Statement,
-        environment: dict[str, NumericValue],
+        environment: ChainMap[str, Value],
         output: TextIO,
     ) -> None:
         if isinstance(statement, LetStatement):
             name = statement.name.lexeme
-            if name in environment:
+            if name in environment.maps[0]:
                 raise AurenRuntimeError(
                     f"Variable {name!r} is already declared", statement.name
                 )
             environment[name] = self._evaluate(statement.value, environment)
             return
 
+        if isinstance(statement, IfStatement):
+            condition = self._evaluate(statement.condition, environment)
+            if type(condition) is not bool:
+                raise AurenRuntimeError(
+                    "If condition must be a boolean", statement.keyword
+                )
+            branch = statement.then_branch if condition else statement.else_branch
+            local = environment.new_child()
+            for child in branch:
+                self._execute(child, local, output)
+            return
+
         if isinstance(statement, ShowStatement):
             value = self._evaluate(statement.expression, environment)
             try:
-                rendered = str(value)
+                rendered = str(value).lower() if type(value) is bool else str(value)
             except ValueError:
                 raise AurenRuntimeError(
                     "Integer result exceeds the output conversion limit",
@@ -77,8 +93,11 @@ class Interpreter:
         raise TypeError(f"Unsupported AST statement: {type(statement).__name__}")
 
     def _evaluate(
-        self, expression: Expression, environment: dict[str, NumericValue]
-    ) -> NumericValue:
+        self, expression: Expression, environment: ChainMap[str, Value]
+    ) -> Value:
+        if isinstance(expression, Boolean):
+            return expression.token.type == TokenType.TRUE
+
         if isinstance(expression, Number):
             try:
                 return int(expression.token.lexeme)
@@ -97,6 +116,8 @@ class Interpreter:
 
         if isinstance(expression, Unary):
             operand = self._evaluate(expression.operand, environment)
+            if type(operand) is bool:
+                raise AurenRuntimeError("Arithmetic requires numbers", expression.operator)
             if expression.operator.type == TokenType.PLUS:
                 return +operand
             if expression.operator.type == TokenType.MINUS:
@@ -107,6 +128,28 @@ class Interpreter:
             left = self._evaluate(expression.left, environment)
             right = self._evaluate(expression.right, environment)
             operator = expression.operator.type
+            has_boolean = type(left) is bool or type(right) is bool
+            if operator in (TokenType.EQUAL_EQUAL, TokenType.BANG_EQUAL):
+                if (type(left) is bool) != (type(right) is bool):
+                    raise AurenRuntimeError(
+                        "Equality requires two numbers or two booleans", expression.operator
+                    )
+                return left == right if operator == TokenType.EQUAL_EQUAL else left != right
+            if operator in (
+                TokenType.LESS, TokenType.LESS_EQUAL,
+                TokenType.GREATER, TokenType.GREATER_EQUAL,
+            ):
+                if has_boolean:
+                    raise AurenRuntimeError("Ordering requires numbers", expression.operator)
+                if operator == TokenType.LESS:
+                    return left < right
+                if operator == TokenType.LESS_EQUAL:
+                    return left <= right
+                if operator == TokenType.GREATER:
+                    return left > right
+                return left >= right
+            if has_boolean:
+                raise AurenRuntimeError("Arithmetic requires numbers", expression.operator)
             try:
                 if operator == TokenType.PLUS:
                     return left + right
@@ -133,7 +176,7 @@ class Interpreter:
     def _location_token(expression: Expression) -> Token:
         """Locate a result that cannot be converted to output text."""
 
-        if isinstance(expression, Number):
+        if isinstance(expression, (Number, Boolean)):
             return expression.token
         if isinstance(expression, Variable):
             return expression.name

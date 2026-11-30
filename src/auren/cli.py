@@ -13,7 +13,7 @@ def main(argv: list[str] | None = None) -> int:
     """Parse arguments and return a process exit code."""
 
     parser = argparse.ArgumentParser(
-        prog="auren", description="Run numeric Auren programs."
+        prog="auren", description="Run Auren programs."
     )
     commands = parser.add_subparsers(dest="command", required=True)
     run = commands.add_parser("run", help="execute a UTF-8 .aur file")
