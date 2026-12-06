@@ -12,6 +12,7 @@ class TokenType(Enum):
     TRUE = auto()
     FALSE = auto()
     IF = auto()
+    WHILE = auto()
     ELSE = auto()
     END = auto()
     IDENTIFIER = auto()

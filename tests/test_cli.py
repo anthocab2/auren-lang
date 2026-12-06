@@ -101,7 +101,7 @@ class CliTests(unittest.TestCase):
     def test_parser_errors_and_unsupported_syntax(self):
         cases = [
             ("show 1\nlet hp =", "Expected an expression at line 2, column 9."),
-            ("let hp = 1\nhp = 2", "Expected 'let', 'show', or 'if' at line 2, column 1."),
+            ("let hp = 1\n= 2", "Expected 'let', 'show', 'if', 'while', or an assignment at line 2, column 1."),
             ("show 1.5", "Unexpected character '.' at line 1, column 7."),
         ]
         for source, message in cases:

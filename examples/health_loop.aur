@@ -1,0 +1,6 @@
+let health = 100
+let damage = 25
+while health > 0
+    health = health - damage
+    show health
+end

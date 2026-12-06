@@ -1,6 +1,7 @@
 """Parse Auren tokens into an abstract syntax tree."""
 
 from auren.ast_nodes import (
+    AssignmentStatement,
     Binary,
     Boolean,
     IfStatement,
@@ -12,6 +13,7 @@ from auren.ast_nodes import (
     Statement,
     Unary,
     Variable,
+    WhileStatement,
 )
 from auren.tokens import Token, TokenType
 
@@ -63,7 +65,15 @@ class Parser:
         return Program(tuple(statements))
 
     def statement(self) -> Statement:
-        """Recognize a declaration or output instruction."""
+        """Recognize declarations, assignments, output, and control flow."""
+
+        if self.match(TokenType.WHILE):
+            return self.while_statement()
+
+        if self.match(TokenType.IDENTIFIER):
+            name = self.previous()
+            self.consume(TokenType.EQUAL, "Expected '=' after assignment name")
+            return AssignmentStatement(name, self.expression())
 
         if self.match(TokenType.IF):
             return self.if_statement()
@@ -82,7 +92,9 @@ class Parser:
         if self.match(TokenType.SHOW):
             return ShowStatement(self.expression())
 
-        raise self.error(self.peek(), "Expected 'let', 'show', or 'if'")
+        raise self.error(
+            self.peek(), "Expected 'let', 'show', 'if', 'while', or an assignment"
+        )
 
     def if_statement(self) -> IfStatement:
         """Parse if/else/end; indentation never delimits a block."""
@@ -97,6 +109,16 @@ class Parser:
             else_branch = self.block()
         self.consume(TokenType.END, "Expected 'end' after the if block")
         return IfStatement(keyword, condition, then_branch, else_branch)
+
+    def while_statement(self) -> WhileStatement:
+        """Parse a while body, including an empty body."""
+
+        keyword = self.previous()
+        condition = self.expression()
+        self.consume(TokenType.NEWLINE, "Expected a newline after the while condition")
+        body = self.block()
+        self.consume(TokenType.END, "Expected 'end' after the while block")
+        return WhileStatement(keyword, condition, body)
 
     def block(self) -> tuple[Statement, ...]:
         """Read complete lines until a branch delimiter or end of input."""
