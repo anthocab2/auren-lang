@@ -4,6 +4,11 @@ from auren.ast_nodes import (
     AssignmentStatement,
     Binary,
     Boolean,
+    Call,
+    CallStatement,
+    FunctionStatement,
+    Null,
+    ReturnStatement,
     IfStatement,
     Expression,
     LetStatement,
@@ -41,6 +46,7 @@ class Parser:
 
         self.tokens = tokens
         self.current = 0
+        self.function_depth = 0
 
     def parse(self) -> Program:
         """Parse all statements in the token stream."""
@@ -51,7 +57,7 @@ class Parser:
             if self.match(TokenType.NEWLINE):
                 continue
 
-            statements.append(self.statement())
+            statements.append(self.statement(top_level=True))
 
             if self.match(TokenType.NEWLINE):
                 continue
@@ -64,14 +70,31 @@ class Parser:
 
         return Program(tuple(statements))
 
-    def statement(self) -> Statement:
+    def statement(self, top_level: bool = False) -> Statement:
         """Recognize declarations, assignments, output, and control flow."""
+
+        if self.match(TokenType.FUNCTION):
+            if not top_level:
+                raise self.error(
+                    self.previous(), "Function declarations are only allowed at top level"
+                )
+            return self.function_statement()
+
+        if self.match(TokenType.RETURN):
+            keyword = self.previous()
+            if not self.function_depth:
+                raise self.error(keyword, "Return is only allowed inside a function")
+            value = None
+            if self.peek().type not in (TokenType.NEWLINE, TokenType.EOF):
+                value = self.expression()
+            return ReturnStatement(keyword, value)
 
         if self.match(TokenType.WHILE):
             return self.while_statement()
 
-        if self.match(TokenType.IDENTIFIER):
-            name = self.previous()
+        if (self.check(TokenType.IDENTIFIER)
+                and self.tokens[self.current + 1].type == TokenType.EQUAL):
+            name = self.advance()
             self.consume(TokenType.EQUAL, "Expected '=' after assignment name")
             return AssignmentStatement(name, self.expression())
 
@@ -92,9 +115,49 @@ class Parser:
         if self.match(TokenType.SHOW):
             return ShowStatement(self.expression())
 
+        if self.peek().type in (
+            TokenType.IDENTIFIER, TokenType.LEFT_PAREN, TokenType.NUMBER,
+            TokenType.TRUE, TokenType.FALSE, TokenType.NULL,
+            TokenType.PLUS, TokenType.MINUS,
+        ):
+            start = self.peek()
+            expression = self.expression()
+            if isinstance(expression, Call):
+                return CallStatement(expression)
+            if isinstance(expression, Variable):
+                raise self.error(self.peek(), "Expected '=' after assignment name")
+            raise self.error(start, "Only calls may be used as expression statements")
+
         raise self.error(
-            self.peek(), "Expected 'let', 'show', 'if', 'while', or an assignment"
+            self.peek(),
+            "Expected 'let', 'show', 'if', 'while', 'function', 'return', an assignment, or a call",
         )
+
+    def function_statement(self) -> FunctionStatement:
+        """Parse a top-level declaration without defaults or duplicate parameters."""
+
+        name = self.consume(TokenType.IDENTIFIER, "Expected a function name")
+        self.consume(TokenType.LEFT_PAREN, "Expected '(' after function name")
+        parameters = []
+        names = set()
+        if not self.check(TokenType.RIGHT_PAREN):
+            while True:
+                parameter = self.consume(TokenType.IDENTIFIER, "Expected a parameter name")
+                if parameter.lexeme in names:
+                    raise self.error(parameter, f"Duplicate parameter {parameter.lexeme!r}")
+                names.add(parameter.lexeme)
+                parameters.append(parameter)
+                if not self.match(TokenType.COMMA):
+                    break
+        self.consume(TokenType.RIGHT_PAREN, "Expected ')' after parameters")
+        self.consume(TokenType.NEWLINE, "Expected a newline after function signature")
+        self.function_depth += 1
+        try:
+            body = self.block()
+        finally:
+            self.function_depth -= 1
+        self.consume(TokenType.END, "Expected 'end' after the function body")
+        return FunctionStatement(name, tuple(parameters), body)
 
     def if_statement(self) -> IfStatement:
         """Parse if/else/end; indentation never delimits a block."""
@@ -176,10 +239,29 @@ class Parser:
             operator = self.previous()
             return Unary(operator, self.unary())
 
-        return self.primary()
+        return self.call()
+
+    def call(self) -> Expression:
+        """Calls bind more tightly than unary signs and may be chained."""
+
+        expression = self.primary()
+        while self.match(TokenType.LEFT_PAREN):
+            paren = self.previous()
+            arguments = []
+            if not self.check(TokenType.RIGHT_PAREN):
+                while True:
+                    arguments.append(self.expression())
+                    if not self.match(TokenType.COMMA):
+                        break
+            self.consume(TokenType.RIGHT_PAREN, "Expected ')' after arguments")
+            expression = Call(expression, paren, tuple(arguments))
+        return expression
 
     def primary(self) -> Expression:
         """Parse numbers, names, and parenthesized expressions."""
+
+        if self.match(TokenType.NULL):
+            return Null(self.previous())
 
         if self.match(TokenType.TRUE, TokenType.FALSE):
             return Boolean(self.previous())

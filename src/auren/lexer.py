@@ -10,6 +10,9 @@ KEYWORDS = {
     "false": TokenType.FALSE,
     "if": TokenType.IF,
     "while": TokenType.WHILE,
+    "function": TokenType.FUNCTION,
+    "return": TokenType.RETURN,
+    "null": TokenType.NULL,
     "else": TokenType.ELSE,
     "end": TokenType.END,
 }
@@ -28,6 +31,7 @@ SYMBOLS = {
     "/": TokenType.SLASH,
     "(": TokenType.LEFT_PAREN,
     ")": TokenType.RIGHT_PAREN,
+    ",": TokenType.COMMA,
 }
 
 

@@ -116,7 +116,7 @@ class ParserTests(unittest.TestCase):
             ),
             (
                 "= 5",
-                "Expected 'let', 'show', 'if', 'while', or an assignment at line 1, column 1.",
+                "Expected 'let', 'show', 'if', 'while', 'function', 'return', an assignment, or a call at line 1, column 1.",
             ),
         ]
 

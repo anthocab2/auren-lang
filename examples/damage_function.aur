@@ -1,0 +1,10 @@
+function take_damage(health, damage)
+    if damage < 0
+        return health
+    end
+    return health - damage
+end
+
+let health = 100
+health = take_damage(health, 25)
+show health

@@ -13,6 +13,9 @@ class TokenType(Enum):
     FALSE = auto()
     IF = auto()
     WHILE = auto()
+    FUNCTION = auto()
+    RETURN = auto()
+    NULL = auto()
     ELSE = auto()
     END = auto()
     IDENTIFIER = auto()
@@ -31,6 +34,7 @@ class TokenType(Enum):
     SLASH = auto()
     LEFT_PAREN = auto()
     RIGHT_PAREN = auto()
+    COMMA = auto()
 
     NEWLINE = auto()
     EOF = auto()

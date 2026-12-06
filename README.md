@@ -12,7 +12,7 @@ through an existing library. Auren is not a project to build its own game engine
 ## See it run
 
 The CLI runs source through a lexer, parser/AST, and an interpreter for
-numbers, booleans, conditionals, and loops.
+numbers, booleans, null, functions, conditionals, and loops.
 From the checkout root, with Python 3.10 or newer available as `python`:
 
 **Linux / macOS**
@@ -43,18 +43,19 @@ is required for this example. Use `python3` instead if that is your Python
 Implemented:
 
 - Lexer and parser with line and column diagnostics.
-- An abstract syntax tree and an interpreter for numbers and booleans.
+- An abstract syntax tree and an interpreter for numbers, booleans, null, and function values.
 - Integer literals, variables, arithmetic, parentheses, and unary signs.
 - `let` declarations, reassignment, `show` output, and comparisons.
 - Scoped `if/else/end` and `while/end` blocks.
-- An optional interpreter-managed execution step budget.
+- Top-level functions, positional parameters, calls, and early returns.
+- An optional shared execution step budget and a call-depth limit (default 64).
 - A CLI to execute UTF-8 source files, with controlled source and input errors.
 - Automated lexer, parser, interpreter, and real CLI subprocess tests.
 
-Auren executes numeric and boolean programs with conditionals, reassignment,
+Auren executes programs with functions, null, conditionals, reassignment,
 and while loops. It is not a complete language and cannot run games yet.
-Functions, collections, decimal literals, strings, null values, modules, and
-graphics are not implemented. No performance claims have been established.
+Collections, decimal literals, strings, modules, and graphics are not
+implemented. No performance claims have been established.
 
 ## Run a Program
 
@@ -94,11 +95,15 @@ directory, or may be absolute. The CLI does not change that directory.
   Previous declarations can be referenced in later expressions. Redeclaring
   a name in the same scope is an error. `name = expression` updates the nearest
   existing visible declaration after the right-hand side succeeds; it cannot
-  declare a new variable. A failed right-hand side leaves the old value intact.
-- `show expression` prints one value and a newline; booleans print as `true` or `false`.
+  declare a new variable. If the right-hand side fails, the assignment does
+  not write its result. Side effects from functions evaluated along the way
+  remain; there is no rollback. Without such effects, the old value is unchanged.
+- `show expression` prints one value and a newline; booleans print as `true` or
+  `false` and null as `null`. Showing a function directly is an error.
 - Numeric literals contain integer digits only. Names use ASCII letters, digits,
   and underscores and cannot start with a digit. Indentation has no meaning.
-- Unary `+` and `-` bind most tightly, then `*` and `/`, then `+` and `-`.
+- Calls bind most tightly, followed by unary `+` and `-`, then `*` and `/`,
+  then `+` and `-`.
   Binary operators at the same precedence associate left to right;
   parentheses override precedence.
 - Integer addition, subtraction, and multiplication produce integers.
@@ -108,8 +113,10 @@ directory, or may be absolute. The CLI does not change that directory.
 - Boolean literals are `true` and `false`; comparisons can be stored with `let`.
 - Arithmetic binds before `==`, `!=`, `<`, `<=`, `>`, and `>=`.
   Unparenthesized comparison chains such as `1 < x < 10` are rejected.
-- Ordering requires two numbers. Equality requires two numbers or two booleans.
-  Boolean/number mixtures are errors; booleans cannot participate in arithmetic.
+- Ordering requires two numbers. Equality accepts two numbers, two booleans,
+  or two null values. `null == null` is `true` and `null != null` is `false`.
+  Mixing null with another type or booleans with numbers is an error.
+  Only numbers participate in arithmetic; functions never support equality.
 - `if` requires a boolean and executes only the selected branch. `else` is
   optional; `end` closes each block. Nesting is supported; indentation is visual.
 - Each branch has a local scope: it can read and shadow outer names, but its
@@ -122,6 +129,10 @@ directory, or may be absolute. The CLI does not change that directory.
   assignments can update the closest visible outer binding.
 - Every execution starts with a fresh variable environment and step counter,
   including when an `Interpreter` instance is reused after success or failure.
+
+Runtime errors inside functions add an Auren call chain (outermost call first)
+with function names and call-site locations. Errors outside calls keep their
+existing format; no Python implementation values or traceback are shown.
 
 Source errors include the file path, line, column, and message on stderr
 and produce a nonzero exit code. Undefined names point to the use, duplicate
@@ -192,6 +203,59 @@ when a budget is supplied. The counter resets on every run, including after
 errors. This budget does not fully limit CPU or memory, cannot preempt a
 single expression or output operation, and does not make Auren a sandbox.
 
+## Functions, Returns, and Null
+
+`examples/damage_function.aur`:
+
+```text
+function take_damage(health, damage)
+    if damage < 0
+        return health
+    end
+    return health - damage
+end
+
+let health = 100
+health = take_damage(health, 25)
+show health
+```
+
+```bash
+PYTHONPATH=src python -m auren run examples/damage_function.aur
+```
+
+This prints exactly `75` followed by a newline, with empty stderr and exit 0.
+
+Functions may be declared only at top level. A declaration registers its name
+when executed; there is no hoisting. Functions and variables share a namespace.
+Duplicate parameters are syntax errors. Only positional arguments are supported;
+there are no defaults, named arguments, nested function declarations, or closures.
+
+Calls can appear in expressions or as statements. A function can be aliased,
+passed as an argument, or returned as a value. The callee is evaluated first,
+then arguments exactly once from left to right; callable/arity validation follows
+argument evaluation. Arity is exact. Every call creates its own parameters and
+locals over the current program's global environment, never its caller's locals.
+Calls may recurse or invoke other functions already registered at that time.
+
+`return expression` immediately leaves the call, including from inside an
+`if` or `while`. Bare `return` and falling off the function body yield
+`null`. Return outside a function is a syntax error. Null is not a condition,
+number, or ordered value. Functions support neither arithmetic, ordering,
+equality, nor direct `show`; these produce Auren errors.
+
+Function declarations and executed returns count as instructions. A valid
+invocation adds one step before body entry. A call statement also consumes its
+ordinary instruction step; implicit return adds no return-instruction step.
+All calls share the run's budget. For example, a declaration followed by
+`show f()`, where `f` executes a single return, requires four steps.
+
+The default maximum number of active calls is 64. It is checked before entering
+a body and released on returns or errors. Embedding code may set
+`Interpreter(max_call_depth=N)` with a positive integer; the CLI uses 64.
+Auren does not change Python's recursion limit. New runs reset globals, active
+calls, and the step budget. These limits do not make execution a sandbox.
+
 ## Development Setup and Tests
 
 Requires Python 3.10 or newer. A virtual environment is optional; create one
@@ -217,6 +281,7 @@ In PowerShell, set `$env:PYTHONPATH = "src"` and run
 - `src/auren/cli.py` and `__main__.py`: CLI and module entry point.
 - `examples/health.aur`: executable numeric example.
 - `examples/health_loop.aur`: reassignment and while-loop example.
+- `examples/damage_function.aur`: parameters, calls, and early return.
 - `tests/`: automated tests using Python's built-in `unittest`.
 
 ## Future Work
@@ -246,7 +311,8 @@ Execution and test commands are in [See it run](#see-it-run) and
 [Development Setup and Tests](#development-setup-and-tests).
 
 The tests cover lexing, parsing, numeric and boolean interpretation, branch
-scopes, conditionals, reassignment, loops, step budgets, and real CLI processes.
+scopes, conditionals, reassignment, loops, functions, null, step/depth limits,
+and real CLI processes.
 Parsing source produces an AST; the interpreter evaluates that AST, and the CLI
 executes UTF-8 source files. The health example prints `75` followed by a newline,
 with empty stderr and exit code 0. This milestone adds no third-party dependencies.
