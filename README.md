@@ -12,7 +12,7 @@ through an existing library. Auren is not a project to build its own game engine
 ## See it run
 
 The CLI runs source through a lexer, parser/AST, and an interpreter for
-numbers, booleans, and conditionals.
+numbers, booleans, conditionals, and loops.
 From the checkout root, with Python 3.10 or newer available as `python`:
 
 **Linux / macOS**
@@ -45,14 +45,16 @@ Implemented:
 - Lexer and parser with line and column diagnostics.
 - An abstract syntax tree and an interpreter for numbers and booleans.
 - Integer literals, variables, arithmetic, parentheses, and unary signs.
-- `let` declarations, `show` output, comparisons, and scoped `if/else/end` blocks.
+- `let` declarations, reassignment, `show` output, and comparisons.
+- Scoped `if/else/end` and `while/end` blocks.
+- An optional interpreter-managed execution step budget.
 - A CLI to execute UTF-8 source files, with controlled source and input errors.
 - Automated lexer, parser, interpreter, and real CLI subprocess tests.
 
-Auren executes numeric programs with booleans and conditionals. It is not a
-complete language and cannot run games yet. Loops, functions, collections,
-reassignment, decimal literals, strings, null values, modules, and graphics
-are not implemented. No performance claims have been established.
+Auren executes numeric and boolean programs with conditionals, reassignment,
+and while loops. It is not a complete language and cannot run games yet.
+Functions, collections, decimal literals, strings, null values, modules, and
+graphics are not implemented. No performance claims have been established.
 
 ## Run a Program
 
@@ -90,7 +92,9 @@ directory, or may be absolute. The CLI does not change that directory.
 - `#` starts a comment. Blank lines, comments, and empty files are valid.
 - `let name = expression` declares a variable for this program execution.
   Previous declarations can be referenced in later expressions. Redeclaring
-  a name in the same scope is an error; assignment is not supported.
+  a name in the same scope is an error. `name = expression` updates the nearest
+  existing visible declaration after the right-hand side succeeds; it cannot
+  declare a new variable. A failed right-hand side leaves the old value intact.
 - `show expression` prints one value and a newline; booleans print as `true` or `false`.
 - Numeric literals contain integer digits only. Names use ASCII letters, digits,
   and underscores and cannot start with a digit. Indentation has no meaning.
@@ -111,8 +115,13 @@ directory, or may be absolute. The CLI does not change that directory.
 - Each branch has a local scope: it can read and shadow outer names, but its
   declarations do not escape the branch. A shadowing initializer reads the outer
   binding before declaring the local name.
-- Every execution starts with a fresh variable environment, including when
-  an `Interpreter` instance is reused after success or failure.
+- `while expression` repeats until its strictly boolean condition becomes
+  false. The condition is reevaluated before each iteration, and `end` closes
+  the loop. Empty bodies and nested `if`/`while` blocks are supported.
+- Each iteration has a fresh local scope. Its `let` declarations do not escape;
+  assignments can update the closest visible outer binding.
+- Every execution starts with a fresh variable environment and step counter,
+  including when an `Interpreter` instance is reused after success or failure.
 
 Source errors include the file path, line, column, and message on stderr
 and produce a nonzero exit code. Undefined names point to the use, duplicate
@@ -150,6 +159,39 @@ This prints exactly `true` followed by a newline. Changing damage to 100
 prints `false` followed by a newline. Both executions leave stderr empty
 and exit with code 0. The original health example still prints `75`.
 
+## While Example and Step Budget
+
+`examples/health_loop.aur`:
+
+```text
+let health = 100
+let damage = 25
+while health > 0
+    health = health - damage
+    show health
+end
+```
+
+```bash
+PYTHONPATH=src python -m auren run examples/health_loop.aur
+PYTHONPATH=src python -m auren run examples/health_loop.aur --max-steps 16
+```
+
+Both print exactly four lines: `75`, `50`, `25`, and `0`, each followed
+by a newline, with empty stderr and exit code 0.
+`--max-steps N` is optional and requires a positive integer. By default there
+is no limit. The shared interpreter budget charges one step before each
+instruction and another before every `while` condition check, including its
+final false check. A `while` instruction itself is charged once on entry.
+The example uses 16 steps: two declarations, one loop entry, five condition
+checks, four assignments, and four output instructions.
+
+An exhausted budget reports an Auren error with source location, preserves
+previous output, and exits nonzero. Even an empty `while true` is stopped
+when a budget is supplied. The counter resets on every run, including after
+errors. This budget does not fully limit CPU or memory, cannot preempt a
+single expression or output operation, and does not make Auren a sandbox.
+
 ## Development Setup and Tests
 
 Requires Python 3.10 or newer. A virtual environment is optional; create one
@@ -174,6 +216,7 @@ In PowerShell, set `$env:PYTHONPATH = "src"` and run
 - `src/auren/interpreter.py`: typed AST evaluation, branch scopes, and isolated runs.
 - `src/auren/cli.py` and `__main__.py`: CLI and module entry point.
 - `examples/health.aur`: executable numeric example.
+- `examples/health_loop.aur`: reassignment and while-loop example.
 - `tests/`: automated tests using Python's built-in `unittest`.
 
 ## Future Work
@@ -203,7 +246,7 @@ Execution and test commands are in [See it run](#see-it-run) and
 [Development Setup and Tests](#development-setup-and-tests).
 
 The tests cover lexing, parsing, numeric and boolean interpretation, branch
-scopes, conditionals, and real CLI processes.
+scopes, conditionals, reassignment, loops, step budgets, and real CLI processes.
 Parsing source produces an AST; the interpreter evaluates that AST, and the CLI
 executes UTF-8 source files. The health example prints `75` followed by a newline,
 with empty stderr and exit code 0. This milestone adds no third-party dependencies.

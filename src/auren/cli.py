@@ -9,6 +9,18 @@ from auren.lexer import LexerError, tokenize
 from auren.parser import Parser, ParserError
 
 
+def positive_steps(value: str) -> int:
+    """Accept a positive integer without changing interpreter defaults."""
+
+    try:
+        steps = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError("must be a positive integer") from None
+    if steps <= 0:
+        raise argparse.ArgumentTypeError("must be a positive integer")
+    return steps
+
+
 def main(argv: list[str] | None = None) -> int:
     """Parse arguments and return a process exit code."""
 
@@ -18,6 +30,10 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     run = commands.add_parser("run", help="execute a UTF-8 .aur file")
     run.add_argument("path", help="path to the Auren source file")
+    run.add_argument(
+        "--max-steps", type=positive_steps, default=None, metavar="N",
+        help="limit instruction and while-check steps (positive integer; default: unlimited)",
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -28,7 +44,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         program = Parser(tokenize(source)).parse()
-        Interpreter().run(program)
+        Interpreter(max_steps=args.max_steps).run(program)
     except (LexerError, ParserError, AurenRuntimeError) as error:
         print(f"{args.path}: {error}", file=sys.stderr)
         return 1

@@ -70,8 +70,8 @@ class ConditionalParserTests(unittest.TestCase):
             ("if true\nshow 1 end", "Expected a newline after the statement", 2, 8),
             ("if true\nelse\nelse\nend", "Expected 'end' after the if block", 3, 1),
             ("if true\nif false\nend", "Expected 'end' after the if block", 3, 4),
-            ("else", "Expected 'let', 'show', or 'if'", 1, 1),
-            ("end", "Expected 'let', 'show', or 'if'", 1, 1),
+            ("else", "Expected 'let', 'show', 'if', 'while', or an assignment", 1, 1),
+            ("end", "Expected 'let', 'show', 'if', 'while', or an assignment", 1, 1),
             ("if true\nend show 1", "Expected a newline after the statement", 2, 5),
         ]
         for source, message, line, column in cases:

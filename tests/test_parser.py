@@ -115,8 +115,8 @@ class ParserTests(unittest.TestCase):
                 "Expected an expression at line 2, column 9.",
             ),
             (
-                "health = 5",
-                "Expected 'let', 'show', or 'if' at line 1, column 1.",
+                "= 5",
+                "Expected 'let', 'show', 'if', 'while', or an assignment at line 1, column 1.",
             ),
         ]
 

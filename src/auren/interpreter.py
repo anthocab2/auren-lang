@@ -5,6 +5,7 @@ import sys
 from typing import TextIO
 
 from auren.ast_nodes import (
+    AssignmentStatement,
     Binary,
     Boolean,
     IfStatement,
@@ -16,6 +17,7 @@ from auren.ast_nodes import (
     Statement,
     Unary,
     Variable,
+    WhileStatement,
 )
 from auren.tokens import Token, TokenType
 
@@ -39,12 +41,19 @@ class AurenRuntimeError(Exception):
 class Interpreter:
     """Execute a parsed program with a fresh environment on every run."""
 
-    def __init__(self, output: TextIO | None = None):
+    def __init__(
+        self, output: TextIO | None = None, max_steps: int | None = None
+    ):
+        if max_steps is not None and (type(max_steps) is not int or max_steps <= 0):
+            raise ValueError("max_steps must be a positive integer or None.")
         self.output = output
+        self.max_steps = max_steps
+        self._steps_remaining = max_steps
 
     def run(self, program: Program) -> None:
         """Run statements in order, stopping at the first runtime error."""
 
+        self._steps_remaining = self.max_steps
         environment: ChainMap[str, Value] = ChainMap({})
         output = self.output if self.output is not None else sys.stdout
 
@@ -57,6 +66,17 @@ class Interpreter:
         environment: ChainMap[str, Value],
         output: TextIO,
     ) -> None:
+        self._consume_step(self._statement_token(statement))
+
+        if isinstance(statement, AssignmentStatement):
+            name = statement.name.lexeme
+            for scope in environment.maps:
+                if name in scope:
+                    value = self._evaluate(statement.value, environment)
+                    scope[name] = value
+                    return
+            raise AurenRuntimeError(f"Undefined variable {name!r}", statement.name)
+
         if isinstance(statement, LetStatement):
             name = statement.name.lexeme
             if name in environment.maps[0]:
@@ -65,6 +85,20 @@ class Interpreter:
                 )
             environment[name] = self._evaluate(statement.value, environment)
             return
+
+        if isinstance(statement, WhileStatement):
+            while True:
+                self._consume_step(statement.keyword)
+                condition = self._evaluate(statement.condition, environment)
+                if type(condition) is not bool:
+                    raise AurenRuntimeError(
+                        "While condition must be a boolean", statement.keyword
+                    )
+                if not condition:
+                    return
+                local = environment.new_child()
+                for child in statement.body:
+                    self._execute(child, local, output)
 
         if isinstance(statement, IfStatement):
             condition = self._evaluate(statement.condition, environment)
@@ -90,6 +124,26 @@ class Interpreter:
             print(rendered, file=output)
             return
 
+        raise TypeError(f"Unsupported AST statement: {type(statement).__name__}")
+
+    def _consume_step(self, token: Token) -> None:
+        """Charge the shared budget before performing a unit of work."""
+
+        if self._steps_remaining is not None:
+            if self._steps_remaining == 0:
+                raise AurenRuntimeError("Step limit exceeded", token)
+            self._steps_remaining -= 1
+
+    @classmethod
+    def _statement_token(cls, statement: Statement) -> Token:
+        """Locate an instruction whose execution budget is exhausted."""
+
+        if isinstance(statement, (LetStatement, AssignmentStatement)):
+            return statement.name
+        if isinstance(statement, (IfStatement, WhileStatement)):
+            return statement.keyword
+        if isinstance(statement, ShowStatement):
+            return cls._location_token(statement.expression)
         raise TypeError(f"Unsupported AST statement: {type(statement).__name__}")
 
     def _evaluate(

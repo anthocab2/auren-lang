@@ -55,6 +55,14 @@ class LetStatement:
 
 
 @dataclass(frozen=True)
+class AssignmentStatement:
+    """Replace the nearest visible binding after evaluating its value."""
+
+    name: Token
+    value: Expression
+
+
+@dataclass(frozen=True)
 class ShowStatement:
     """Display the value of an expression."""
 
@@ -71,7 +79,16 @@ class IfStatement:
     else_branch: tuple["Statement", ...]
 
 
-Statement = LetStatement | ShowStatement | IfStatement
+@dataclass(frozen=True)
+class WhileStatement:
+    """A repeatedly checked boolean condition with an iteration-local body."""
+
+    keyword: Token
+    condition: Expression
+    body: tuple["Statement", ...]
+
+
+Statement = LetStatement | AssignmentStatement | ShowStatement | IfStatement | WhileStatement
 
 
 @dataclass(frozen=True)

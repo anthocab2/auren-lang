@@ -1,7 +1,8 @@
 # Auren language core v0.1
 
-The core implements a numeric and boolean interpreter, conditionals, and a CLI
-for `.aur` files. AUR-002 extends the AUR-001 numeric core.
+The core implements a numeric and boolean interpreter and a CLI for `.aur`
+files. AUR-002 added scoped conditionals; AUR-003 adds reassignment, while
+loops, and an optional shared execution step budget.
 Auren is a general-purpose language with a future focus on 2D games through
 an existing library. Building a game engine is not a goal. Arcade and
 pygame-ce remain candidates pending evaluation; neither is a dependency.
@@ -10,8 +11,11 @@ pygame-ce remain candidates pending evaluation; neither is a dependency.
 
 ```text
 program     = NEWLINE* (statement NEWLINE+)* statement? EOF
-statement   = "let" IDENTIFIER "=" expression | "show" expression | conditional
+statement   = "let" IDENTIFIER "=" expression | assignment | "show" expression
+            | conditional | loop
+assignment  = IDENTIFIER "=" expression
 conditional = "if" expression NEWLINE block ("else" NEWLINE block)? "end"
+loop        = "while" expression NEWLINE block "end"
 block       = NEWLINE* (statement NEWLINE+)*
 expression  = addition (comparison addition)?
 comparison  = "==" | "!=" | "<" | "<=" | ">" | ">="
@@ -31,12 +35,14 @@ or underscore and continue with ASCII letters, digits, or underscores.
 Integer literals contain ASCII digits only. Indentation has no meaning.
 Parentheses group expressions; there are no multiline expressions.
 
-The condition, `else`, and statements inside a branch must end with a newline.
+The `if`/`while` condition, `else`, and statements inside a block must end
+with a newline.
 An `end` that closes the final top-level statement may end at EOF. Blocks may
 be empty. Both branches must be syntactically valid even when one is not selected.
 
-Decimal literals, strings, null values, reassignment, functions,
-modules, loops, and graphics are not implemented.
+Decimal literals, strings, null values, functions, modules, and graphics
+are not implemented. Assignment is a statement, never an expression; for
+example `show x = 1` and `x = y = 1` are syntax errors.
 
 ## Values and Arithmetic
 
@@ -92,7 +98,8 @@ name in the same scope is an error, even if its initializer would fail too.
 A selected conditional branch creates a nested scope. Its declarations may
 shadow outer names, but cannot redeclare a name already declared in that same
 scope. Initializers can read an outer name before introducing a local shadow.
-Local names disappear when the branch finishes. There is no reassignment.
+Local names disappear when the branch finishes. Assignment updates the closest
+visible binding and does not alter the declaration and duplicate-name rules.
 
 Every run gets a fresh environment. No variables survive between programs,
 repeated executions of one program, or runs on the same interpreter
@@ -145,6 +152,84 @@ stderr and code 0:
 PYTHONPATH=src python -m auren run examples/health_check.aur
 ```
 
+## Reassignment and While Loops
+
+`name = expression` requires an existing visible name. The interpreter finds
+the nearest declaration, evaluates the right-hand side in the current scope,
+and only then writes the new value into that declaration's scope. A failed
+right-hand side leaves the previous value unchanged. Assigning an unknown
+name is an error at that assignment's identifier. Values may change between
+numbers and booleans; arithmetic, comparisons, and conditions still enforce
+their existing type rules.
+
+```text
+let health = 100
+let damage = 25
+while health > 0
+    health = health - damage
+    show health
+end
+```
+
+`while` evaluates a strictly boolean condition before each iteration. A false
+condition performs zero iterations. The body may be empty and may contain
+nested `if` or `while` blocks. Every iteration gets a new local scope; its
+`let` declarations do not escape or collide with the previous iteration's
+locals. Assignments can update outer bindings or the nearest local shadow.
+The loop condition is evaluated in the enclosing scope, not in a previous
+iteration's local scope.
+
+All source is lexed and parsed before execution, including bodies whose
+conditions are false. Syntax errors there prevent the entire program from
+running. Runtime errors and step exhaustion stop remaining statements,
+while keeping output already emitted.
+
+## Execution Step Budget
+
+```bash
+PYTHONPATH=src python -m auren run examples/health_loop.aur --max-steps 16
+```
+
+The CLI accepts an optional positive integer `--max-steps N` after `run`.
+Invalid, missing, zero, or negative values are argument errors on stderr,
+with nonzero exit status and no traceback. Omitting the option sets no limit.
+For embedding, use `Interpreter(output, max_steps=N).run(program)`; invalid
+constructor budgets raise `ValueError`. The default is `None`.
+
+The interpreter owns one budget shared by every instruction and nested block
+in a run. It consumes a step **before** each instruction executes and another
+**before** each `while` condition check. The `while` instruction itself
+counts once on entry, not once per iteration. Every check counts, including
+a final false result. An `if` condition is part of its instruction, with
+no separate check charge. Expressions do not consume additional steps.
+
+The health-loop example consumes exactly 16 steps:
+
+| Work | Steps |
+| --- | ---: |
+| Two declarations | 2 |
+| One while entry | 1 |
+| Four true checks and one final false check | 5 |
+| Four assignments | 4 |
+| Four show instructions | 4 |
+| Total | 16 |
+
+With 15 steps, the same example prints all four lines but fails before its
+final false check. A false loop with an empty body requires two steps.
+An empty infinite loop also consumes checks and is stopped by a finite budget.
+
+When no steps remain, attempting the next instruction or check raises
+`AurenRuntimeError` with `Step limit exceeded` and a source location.
+A loop/check points to its `while` keyword, an `if` instruction to its
+keyword, a declaration/assignment to its name, and a `show` instruction to
+its expression's token. The CLI adds the file path and exits nonzero without
+a Python traceback. Prior output is retained. Every `run` resets both its
+environment and its budget, including after success or failure.
+
+The budget does not completely limit CPU, memory, file I/O, or output size.
+It cannot interrupt a single expensive expression or output operation.
+It is not a security sandbox; with no budget, an infinite loop may run forever.
+
 ## Errors and CLI
 
 The CLI reads the requested path as UTF-8 without changing the working
@@ -173,8 +258,9 @@ example.aur: Division by zero at line 1, column 8.
 - Division by zero, including a computed or floating-point zero, points
   to the division operator.
 - Operand type errors point to the arithmetic or comparison operator.
-- A non-boolean condition points to the `if` keyword.
+- A non-boolean condition points to its `if` or `while` keyword.
 - Comparison chains point to the second comparison operator.
+- An assignment to an undeclared name points to the assignment's identifier.
 
 Missing files, directories, and invalid UTF-8 produce a readable input
 error on stderr and exit code 1, without a fabricated source location.

@@ -9,6 +9,7 @@ KEYWORDS = {
     "true": TokenType.TRUE,
     "false": TokenType.FALSE,
     "if": TokenType.IF,
+    "while": TokenType.WHILE,
     "else": TokenType.ELSE,
     "end": TokenType.END,
 }
