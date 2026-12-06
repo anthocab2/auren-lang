@@ -1,6 +1,7 @@
 """Evaluate the Auren AST independently of files and the CLI."""
 
 from collections import ChainMap
+from dataclasses import dataclass
 import sys
 from typing import TextIO
 
@@ -8,6 +9,11 @@ from auren.ast_nodes import (
     AssignmentStatement,
     Binary,
     Boolean,
+    Call,
+    CallStatement,
+    FunctionStatement,
+    Null,
+    ReturnStatement,
     IfStatement,
     Expression,
     LetStatement,
@@ -22,14 +28,29 @@ from auren.ast_nodes import (
 from auren.tokens import Token, TokenType
 
 
+@dataclass(frozen=True, eq=False, repr=False)
+class FunctionValue:
+    """A declaration as a value; never captures a caller or block environment."""
+
+    declaration: FunctionStatement
+
+
 NumericValue = int | float
-Value = NumericValue | bool
+Value = NumericValue | bool | None | FunctionValue
+
+
+class _ReturnSignal(Exception):
+    """Internal control flow, caught only by the active function invocation."""
+
+    def __init__(self, value: Value):
+        self.value = value
 
 
 class AurenRuntimeError(Exception):
     """An execution error at a token in the user's source."""
 
     def __init__(self, message: str, token: Token):
+        self.call_chain: tuple[tuple[str, Token], ...] = ()
         self.token = token
         self.line = token.line
         self.column = token.column
@@ -37,16 +58,32 @@ class AurenRuntimeError(Exception):
             f"{message} at line {self.line}, column {self.column}."
         )
 
+    def __str__(self) -> str:
+        message = super().__str__()
+        if not self.call_chain:
+            return message
+        frames = "\n".join(
+            f"  {name} at line {token.line}, column {token.column}."
+            for name, token in self.call_chain
+        )
+        return message + "\nAuren call chain (outermost first):\n" + frames
+
 
 class Interpreter:
     """Execute a parsed program with a fresh environment on every run."""
 
     def __init__(
-        self, output: TextIO | None = None, max_steps: int | None = None
+        self, output: TextIO | None = None, max_steps: int | None = None,
+        max_call_depth: int = 64,
     ):
         if max_steps is not None and (type(max_steps) is not int or max_steps <= 0):
             raise ValueError("max_steps must be a positive integer or None.")
+        if type(max_call_depth) is not int or max_call_depth <= 0:
+            raise ValueError("max_call_depth must be a positive integer.")
         self.output = output
+        self.max_call_depth = max_call_depth
+        self._call_stack: list[tuple[str, Token]] = []
+        self._globals: dict[str, Value] = {}
         self.max_steps = max_steps
         self._steps_remaining = max_steps
 
@@ -54,8 +91,11 @@ class Interpreter:
         """Run statements in order, stopping at the first runtime error."""
 
         self._steps_remaining = self.max_steps
-        environment: ChainMap[str, Value] = ChainMap({})
+        self._call_stack = []
+        self._globals = {}
+        environment: ChainMap[str, Value] = ChainMap(self._globals)
         output = self.output if self.output is not None else sys.stdout
+        self._output = output
 
         for statement in program.statements:
             self._execute(statement, environment, output)
@@ -67,6 +107,21 @@ class Interpreter:
         output: TextIO,
     ) -> None:
         self._consume_step(self._statement_token(statement))
+
+        if isinstance(statement, FunctionStatement):
+            name = statement.name.lexeme
+            if name in environment.maps[0]:
+                raise AurenRuntimeError(f"Name {name!r} is already declared", statement.name)
+            environment[name] = FunctionValue(statement)
+            return
+
+        if isinstance(statement, ReturnStatement):
+            value = None if statement.value is None else self._evaluate(statement.value, environment)
+            raise _ReturnSignal(value)
+
+        if isinstance(statement, CallStatement):
+            self._evaluate(statement.expression, environment)
+            return
 
         if isinstance(statement, AssignmentStatement):
             name = statement.name.lexeme
@@ -114,8 +169,15 @@ class Interpreter:
 
         if isinstance(statement, ShowStatement):
             value = self._evaluate(statement.expression, environment)
+            if isinstance(value, FunctionValue):
+                raise AurenRuntimeError(
+                    "Cannot show a function value", self._location_token(statement.expression)
+                )
             try:
-                rendered = str(value).lower() if type(value) is bool else str(value)
+                if value is None:
+                    rendered = "null"
+                else:
+                    rendered = str(value).lower() if type(value) is bool else str(value)
             except ValueError:
                 raise AurenRuntimeError(
                     "Integer result exceeds the output conversion limit",
@@ -138,17 +200,25 @@ class Interpreter:
     def _statement_token(cls, statement: Statement) -> Token:
         """Locate an instruction whose execution budget is exhausted."""
 
-        if isinstance(statement, (LetStatement, AssignmentStatement)):
+        if isinstance(statement, (LetStatement, AssignmentStatement, FunctionStatement)):
             return statement.name
-        if isinstance(statement, (IfStatement, WhileStatement)):
+        if isinstance(statement, (IfStatement, WhileStatement, ReturnStatement)):
             return statement.keyword
-        if isinstance(statement, ShowStatement):
+        if isinstance(statement, (ShowStatement, CallStatement)):
             return cls._location_token(statement.expression)
         raise TypeError(f"Unsupported AST statement: {type(statement).__name__}")
 
     def _evaluate(
         self, expression: Expression, environment: ChainMap[str, Value]
     ) -> Value:
+        if isinstance(expression, Null):
+            return None
+
+        if isinstance(expression, Call):
+            callee = self._evaluate(expression.callee, environment)
+            arguments = [self._evaluate(arg, environment) for arg in expression.arguments]
+            return self._invoke(callee, arguments, expression)
+
         if isinstance(expression, Boolean):
             return expression.token.type == TokenType.TRUE
 
@@ -170,7 +240,7 @@ class Interpreter:
 
         if isinstance(expression, Unary):
             operand = self._evaluate(expression.operand, environment)
-            if type(operand) is bool:
+            if type(operand) not in (int, float):
                 raise AurenRuntimeError("Arithmetic requires numbers", expression.operator)
             if expression.operator.type == TokenType.PLUS:
                 return +operand
@@ -182,8 +252,16 @@ class Interpreter:
             left = self._evaluate(expression.left, environment)
             right = self._evaluate(expression.right, environment)
             operator = expression.operator.type
-            has_boolean = type(left) is bool or type(right) is bool
+            has_non_number = type(left) not in (int, float) or type(right) not in (int, float)
             if operator in (TokenType.EQUAL_EQUAL, TokenType.BANG_EQUAL):
+                if isinstance(left, FunctionValue) or isinstance(right, FunctionValue):
+                    raise AurenRuntimeError("Functions do not support equality", expression.operator)
+                if left is None or right is None:
+                    if left is not None or right is not None:
+                        raise AurenRuntimeError(
+                            "Null equality requires two null values", expression.operator
+                        )
+                    return operator == TokenType.EQUAL_EQUAL
                 if (type(left) is bool) != (type(right) is bool):
                     raise AurenRuntimeError(
                         "Equality requires two numbers or two booleans", expression.operator
@@ -193,7 +271,7 @@ class Interpreter:
                 TokenType.LESS, TokenType.LESS_EQUAL,
                 TokenType.GREATER, TokenType.GREATER_EQUAL,
             ):
-                if has_boolean:
+                if has_non_number:
                     raise AurenRuntimeError("Ordering requires numbers", expression.operator)
                 if operator == TokenType.LESS:
                     return left < right
@@ -202,7 +280,7 @@ class Interpreter:
                 if operator == TokenType.GREATER:
                     return left > right
                 return left >= right
-            if has_boolean:
+            if has_non_number:
                 raise AurenRuntimeError("Arithmetic requires numbers", expression.operator)
             try:
                 if operator == TokenType.PLUS:
@@ -226,14 +304,53 @@ class Interpreter:
 
         raise TypeError(f"Unsupported AST expression: {type(expression).__name__}")
 
+    def _invoke(self, callee: Value, arguments: list[Value], call: Call) -> Value:
+        """Validate after evaluation, then enter a global-based local call scope."""
+
+        if not isinstance(callee, FunctionValue):
+            raise AurenRuntimeError("Value is not callable", call.paren)
+        declaration = callee.declaration
+        if len(arguments) != len(declaration.parameters):
+            raise AurenRuntimeError(
+                f"Expected {len(declaration.parameters)} arguments but got {len(arguments)}",
+                call.paren,
+            )
+        if len(self._call_stack) >= self.max_call_depth:
+            raise AurenRuntimeError(
+                f"Maximum call depth of {self.max_call_depth} exceeded", call.paren
+            )
+        self._consume_step(call.paren)
+        local = {parameter.lexeme: value
+                 for parameter, value in zip(declaration.parameters, arguments)}
+        environment = ChainMap(local, self._globals)
+        self._call_stack.append((declaration.name.lexeme, call.paren))
+        try:
+            for statement in declaration.body:
+                self._execute(statement, environment, self._output)
+        except _ReturnSignal as returned:
+            return returned.value
+        except AurenRuntimeError as error:
+            if not error.call_chain:
+                error.call_chain = tuple(self._call_stack)
+            raise
+        except RecursionError:
+            error = AurenRuntimeError("Host recursion limit reached during call", call.paren)
+            error.call_chain = tuple(self._call_stack)
+            raise error from None
+        finally:
+            self._call_stack.pop()
+        return None
+
     @staticmethod
     def _location_token(expression: Expression) -> Token:
         """Locate a result that cannot be converted to output text."""
 
-        if isinstance(expression, (Number, Boolean)):
+        if isinstance(expression, (Number, Boolean, Null)):
             return expression.token
         if isinstance(expression, Variable):
             return expression.name
+        if isinstance(expression, Call):
+            return expression.paren
         if isinstance(expression, (Unary, Binary)):
             return expression.operator
         raise TypeError(f"Unsupported AST expression: {type(expression).__name__}")

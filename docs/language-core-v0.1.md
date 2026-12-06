@@ -1,8 +1,9 @@
 # Auren language core v0.1
 
 The core implements a numeric and boolean interpreter and a CLI for `.aur`
-files. AUR-002 added scoped conditionals; AUR-003 adds reassignment, while
-loops, and an optional shared execution step budget.
+files. AUR-002 added scoped conditionals; AUR-003 added reassignment, while
+loops, and an optional shared execution step budget. AUR-004 adds top-level
+functions, calls, parameters, returns, null, and call-depth diagnostics.
 Auren is a general-purpose language with a future focus on 2D games through
 an existing library. Building a game engine is not a goal. Arcade and
 pygame-ce remain candidates pending evaluation; neither is a dependency.
@@ -10,9 +11,12 @@ pygame-ce remain candidates pending evaluation; neither is a dependency.
 ## Syntax
 
 ```text
-program     = NEWLINE* (statement NEWLINE+)* statement? EOF
+program     = NEWLINE* (top_level NEWLINE+)* top_level? EOF
+top_level   = statement | function
 statement   = "let" IDENTIFIER "=" expression | assignment | "show" expression
-            | conditional | loop
+            | conditional | loop | "return" expression? | call_statement
+function    = "function" IDENTIFIER "(" parameters? ")" NEWLINE block "end"
+parameters  = IDENTIFIER ("," IDENTIFIER)*
 assignment  = IDENTIFIER "=" expression
 conditional = "if" expression NEWLINE block ("else" NEWLINE block)? "end"
 loop        = "while" expression NEWLINE block "end"
@@ -21,8 +25,11 @@ expression  = addition (comparison addition)?
 comparison  = "==" | "!=" | "<" | "<=" | ">" | ">="
 addition    = term (("+" | "-") term)*
 term        = unary (("*" | "/") unary)*
-unary       = ("+" | "-") unary | primary
-primary     = INTEGER | "true" | "false" | IDENTIFIER | "(" expression ")"
+unary       = ("+" | "-") unary | call
+call        = primary ("(" arguments? ")")*
+call_statement = primary ("(" arguments? ")")+
+arguments   = expression ("," expression)*
+primary     = INTEGER | "true" | "false" | "null" | IDENTIFIER | "(" expression ")"
 ```
 
 EOF above marks the end of input; it is not a source keyword. The last
@@ -40,16 +47,22 @@ with a newline.
 An `end` that closes the final top-level statement may end at EOF. Blocks may
 be empty. Both branches must be syntactically valid even when one is not selected.
 
-Decimal literals, strings, null values, functions, modules, and graphics
-are not implemented. Assignment is a statement, never an expression; for
-example `show x = 1` and `x = y = 1` are syntax errors.
+Function declarations are accepted only directly in the program, not within
+any block. A `return` statement is accepted only inside a function body,
+including that function's nested if/while blocks. Signatures, return statements,
+and call statements follow the same newline rules as other statements.
+Defaults, named arguments, trailing commas, and multiline expressions are not
+supported. Decimal literals, strings, modules, and graphics are not implemented.
+Assignment remains a statement, never an expression; `show x = 1` and
+`x = y = 1` are syntax errors.
 
 ## Values and Arithmetic
 
-Values are integers, floating-point results, or booleans. Boolean literals are
-`true` and `false`. Despite Python's bool/int relationship, Auren treats
-booleans as a separate type and never coerces them to numbers. Unary signs
-have the highest precedence, followed by multiplication and division,
+Values are integers, floating-point results, booleans, null, or function values.
+Boolean literals are `true` and `false`; the null literal is `null`.
+Despite Python's bool/int relationship, Auren treats booleans as a separate
+type and never coerces them to numbers. Calls have the highest precedence,
+followed by unary signs, then multiplication and division,
 followed by addition and subtraction. Binary operators of equal precedence
 associate left to right. The interpreter evaluates the existing AST,
 visiting binary operands left to right without reparsing expressions.
@@ -68,7 +81,8 @@ Addition, subtraction, and multiplication of two integers preserve integer
 values. Division always produces a float, including exact quotients.
 Subsequent operations can combine these floats with integers. `show` uses
 Python's numeric string representation for numbers, lowercase `true` or `false`
-for booleans, and appends exactly one newline.
+for booleans and `null` for null, and appends exactly one newline.
+Showing a function value is an Auren error; no Python representation is emitted.
 Floating-point arithmetic has the host Python float's precision and range;
 there are no exact decimal or arbitrary-precision float guarantees.
 If an operation raises a floating-point conversion overflow, Auren reports
@@ -118,8 +132,12 @@ Explicit grouping is allowed: `(1 < 2) == true` is `true`.
 Every comparison returns a boolean that may be stored in a `let` declaration.
 Ordering (`<`, `<=`, `>`, `>=`) requires two numbers, including
 mixed integers and division-produced floats. Equality (`==`, `!=`) accepts
-two numbers or two booleans. Mixing a boolean and a number is a runtime error.
-Booleans are rejected by every binary arithmetic operator and both unary signs.
+two numbers, two booleans, or two null values. `null == null` is `true`;
+`null != null` is `false`. Mixing null with any other type, or a boolean
+with a number, is a runtime error. Functions do not support equality, including
+comparison with themselves. Only numbers support arithmetic and ordering;
+booleans, null, and functions are rejected by both unary signs and all binary
+arithmetic operators.
 
 ```text
 let health = 100
@@ -156,10 +174,15 @@ PYTHONPATH=src python -m auren run examples/health_check.aur
 
 `name = expression` requires an existing visible name. The interpreter finds
 the nearest declaration, evaluates the right-hand side in the current scope,
-and only then writes the new value into that declaration's scope. A failed
-right-hand side leaves the previous value unchanged. Assigning an unknown
-name is an error at that assignment's identifier. Values may change between
-numbers and booleans; arithmetic, comparisons, and conditions still enforce
+and only then writes the new value into that declaration's scope. If the
+right-hand side fails, this assignment does not write its result. Side effects
+from functions executed during evaluation remain; there is no rollback.
+For example, if `x` starts at `7` and a called function sets `x` to `99`
+before failing with division by zero, `x = that_function()` raises the error
+and `x` remains `99`. A failed right-hand side without side effects leaves
+the old value unchanged. Assigning an unknown name is an error at that
+assignment's identifier. Values may change between
+numbers, booleans, null, and functions; operations and conditions still enforce
 their existing type rules.
 
 ```text
@@ -184,6 +207,62 @@ conditions are false. Syntax errors there prevent the entire program from
 running. Runtime errors and step exhaustion stop remaining statements,
 while keeping output already emitted.
 
+## Functions and Returns
+
+```text
+function take_damage(health, damage)
+    if damage < 0
+        return health
+    end
+    return health - damage
+end
+
+let health = 100
+health = take_damage(health, 25)
+show health
+```
+
+`examples/damage_function.aur` prints `75` followed by a newline, with empty
+stderr and code 0. The negative-damage branch returns the unchanged health.
+
+A function declaration registers its name when executed. There is no hoisting.
+Functions and variables share the same namespace and duplicate-name rules.
+Function parameters must have distinct names. Function declarations are allowed
+only at the program's top level; there are no nested declarations or closures.
+
+The callee is evaluated first, followed by arguments once each from left to
+right. This captures the callee's value even if an argument reassigns its name.
+Only after evaluating all arguments does Auren validate callable type and exact
+arity. An argument error stops later arguments and validation. A failed callee
+evaluation prevents all arguments. A wrong callee or arity is an Auren error at
+the call's opening parenthesis, without exposing internal values.
+
+Functions may be assigned to aliases, passed as arguments, and returned.
+Calls are expressions and may also be standalone statements whose result is
+discarded. Bare non-call expressions are not statements. Calls bind before
+unary signs; parentheses can select a callee, and returned functions may be
+called immediately, for example `identity(subtract)(20, 5)`.
+
+Every invocation creates parameter bindings and function locals over the
+current run's global environment. It never reads the caller's parameters,
+locals, branch scope, or loop scope. Nested blocks inside a function see
+that function's local bindings and then globals. Parameters and locals can
+shadow globals; assignment updates the nearest visible binding. A function
+may recursively call itself or other functions already declared at call time.
+A function declared earlier may refer to a global registered later, provided
+that registration executes before the invocation that reads it.
+
+`return expression` exits the current call immediately, unwinding nested
+if/while blocks. It never exits the caller. Bare `return` and falling off
+the function body produce null. A return outside a function is a syntax error,
+including when inside a never-executed top-level branch. Entire function
+bodies are parsed before any program instruction executes.
+
+Null prints as `null`. It is not a number, boolean condition, or ordered
+value. It supports only equality/inequality with another null. Functions
+support no arithmetic, ordering, equality, or direct output; their values can
+still be stored and passed to calls.
+
 ## Execution Step Budget
 
 ```bash
@@ -201,7 +280,16 @@ in a run. It consumes a step **before** each instruction executes and another
 **before** each `while` condition check. The `while` instruction itself
 counts once on entry, not once per iteration. Every check counts, including
 a final false result. An `if` condition is part of its instruction, with
-no separate check charge. Expressions do not consume additional steps.
+no separate check charge. Function declarations and executed returns are
+instructions. A call statement is also an instruction. A valid invocation
+adds one step before body entry, after evaluating arguments and validating
+callee, arity, and depth. Other expression evaluation adds no steps.
+Calls never reset the budget. Falling off a body adds no return-instruction
+step; an explicit bare return does.
+
+For `function f() / return 5 / end` followed by `show f()`, the total is
+four steps: declaration, show instruction, invocation, and return instruction.
+The original health-loop example's count remains unchanged.
 
 The health-loop example consumes exactly 16 steps:
 
@@ -221,14 +309,44 @@ An empty infinite loop also consumes checks and is stopped by a finite budget.
 When no steps remain, attempting the next instruction or check raises
 `AurenRuntimeError` with `Step limit exceeded` and a source location.
 A loop/check points to its `while` keyword, an `if` instruction to its
-keyword, a declaration/assignment to its name, and a `show` instruction to
-its expression's token. The CLI adds the file path and exits nonzero without
+keyword, a declaration/assignment to its name, a return to its keyword,
+and a show/call instruction to its expression's token. Invocation budget
+failures point to the call's opening parenthesis. The CLI adds the file
+path and exits nonzero without
 a Python traceback. Prior output is retained. Every `run` resets both its
 environment and its budget, including after success or failure.
 
 The budget does not completely limit CPU, memory, file I/O, or output size.
 It cannot interrupt a single expensive expression or output operation.
 It is not a security sandbox; with no budget, an infinite loop may run forever.
+
+## Call Depth and Auren Call Chains
+
+By default no more than 64 function bodies may be active simultaneously.
+Depth is checked before entering a body and is released on normal completion,
+early return, runtime failure, or step exhaustion. Embedding code may supply
+`Interpreter(max_call_depth=N)` for a positive integer; the CLI uses 64.
+Invalid embedding depth limits raise `ValueError`. This does not modify
+Python's recursion limit. Host recursion exhaustion during a function call
+is converted to an Auren runtime diagnostic rather than a Python traceback.
+
+Runtime errors inside functions retain their original token, line, and column.
+The CLI prefixes the source path. An Auren call chain then lists active
+function declaration names and opening-parenthesis call-site locations,
+ordered outermost first:
+
+```text
+example.aur: Division by zero at line 2, column 10.
+Auren call chain (outermost first):
+  outer at line 7, column 11.
+  leaf at line 5, column 12.
+```
+
+Calls rejected before body entry are not added as active frames. Errors while
+evaluating a nested call's arguments still include any active callers.
+Errors outside function invocations preserve the previous single-line format.
+New runs reset globals, the step budget, and active calls even after errors.
+These limits do not fully bound CPU/memory and are not a security sandbox.
 
 ## Errors and CLI
 

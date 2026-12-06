@@ -20,6 +20,13 @@ class Boolean:
 
 
 @dataclass(frozen=True)
+class Null:
+    """The null literal."""
+
+    token: Token
+
+
+@dataclass(frozen=True)
 class Variable:
     """A reference to a variable."""
 
@@ -43,7 +50,16 @@ class Binary:
     right: "Expression"
 
 
-Expression = Number | Boolean | Variable | Unary | Binary
+@dataclass(frozen=True)
+class Call:
+    """A callee and arguments, evaluated once in source order."""
+
+    callee: "Expression"
+    paren: Token
+    arguments: tuple["Expression", ...]
+
+
+Expression = Number | Boolean | Null | Variable | Unary | Binary | Call
 
 
 @dataclass(frozen=True)
@@ -88,7 +104,34 @@ class WhileStatement:
     body: tuple["Statement", ...]
 
 
-Statement = LetStatement | AssignmentStatement | ShowStatement | IfStatement | WhileStatement
+@dataclass(frozen=True)
+class FunctionStatement:
+    """A top-level function declaration, registered when executed."""
+
+    name: Token
+    parameters: tuple[Token, ...]
+    body: tuple["Statement", ...]
+
+
+@dataclass(frozen=True)
+class ReturnStatement:
+    """An immediate function return, optionally with a value."""
+
+    keyword: Token
+    value: Expression | None
+
+
+@dataclass(frozen=True)
+class CallStatement:
+    """A call whose result is discarded."""
+
+    expression: Call
+
+
+Statement = (
+    LetStatement | AssignmentStatement | ShowStatement | IfStatement | WhileStatement
+    | FunctionStatement | ReturnStatement | CallStatement
+)
 
 
 @dataclass(frozen=True)
