@@ -15,6 +15,7 @@ from auren.ast_nodes import (
     Number,
     Program,
     ShowStatement,
+    String,
     Statement,
     Unary,
     Variable,
@@ -118,7 +119,7 @@ class Parser:
         if self.peek().type in (
             TokenType.IDENTIFIER, TokenType.LEFT_PAREN, TokenType.NUMBER,
             TokenType.TRUE, TokenType.FALSE, TokenType.NULL,
-            TokenType.PLUS, TokenType.MINUS,
+            TokenType.PLUS, TokenType.MINUS, TokenType.STRING, TokenType.NOT,
         ):
             start = self.peek()
             expression = self.expression()
@@ -198,6 +199,31 @@ class Parser:
         return tuple(statements)
 
     def expression(self) -> Expression:
+        """Parse logical operators below comparison precedence."""
+
+        return self.logical_or()
+
+    def logical_or(self) -> Expression:
+        expression = self.logical_and()
+        while self.match(TokenType.OR):
+            operator = self.previous()
+            expression = Binary(expression, operator, self.logical_and())
+        return expression
+
+    def logical_and(self) -> Expression:
+        expression = self.logical_not()
+        while self.match(TokenType.AND):
+            operator = self.previous()
+            expression = Binary(expression, operator, self.logical_not())
+        return expression
+
+    def logical_not(self) -> Expression:
+        if self.match(TokenType.NOT):
+            operator = self.previous()
+            return Unary(operator, self.logical_not())
+        return self.comparison()
+
+    def comparison(self) -> Expression:
         """Parse at most one comparison, below arithmetic precedence."""
 
         expression = self.addition()
@@ -265,6 +291,9 @@ class Parser:
 
         if self.match(TokenType.TRUE, TokenType.FALSE):
             return Boolean(self.previous())
+
+        if self.match(TokenType.STRING):
+            return String(self.previous())
 
         if self.match(TokenType.NUMBER):
             return Number(self.previous())

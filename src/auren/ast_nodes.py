@@ -13,6 +13,13 @@ class Number:
 
 
 @dataclass(frozen=True)
+class String:
+    """A quoted literal retaining its original source token."""
+
+    token: Token
+
+
+@dataclass(frozen=True)
 class Boolean:
     """A true or false literal."""
 
@@ -59,7 +66,7 @@ class Call:
     arguments: tuple["Expression", ...]
 
 
-Expression = Number | Boolean | Null | Variable | Unary | Binary | Call
+Expression = Number | String | Boolean | Null | Variable | Unary | Binary | Call
 
 
 @dataclass(frozen=True)
