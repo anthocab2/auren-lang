@@ -1,0 +1,7 @@
+let health = 100.0
+let damage = 12.5
+let remaining = health - damage
+let label = "Knight"
+show label + ": ready"
+show remaining
+show remaining > 0 and not (damage < 0)

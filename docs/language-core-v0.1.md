@@ -1,9 +1,11 @@
 # Auren language core v0.1
 
-The core implements a numeric and boolean interpreter and a CLI for `.aur`
+The core implements an interpreter for basic values and a CLI for `.aur`
 files. AUR-002 added scoped conditionals; AUR-003 added reassignment, while
-loops, and an optional shared execution step budget. AUR-004 adds top-level
+loops, and an optional shared execution step budget. AUR-004 added top-level
 functions, calls, parameters, returns, null, and call-depth diagnostics.
+AUR-005 adds decimal and string literals, string operations, and strictly
+boolean short-circuit logic.
 Auren is a general-purpose language with a future focus on 2D games through
 an existing library. Building a game engine is not a goal. Arcade and
 pygame-ce remain candidates pending evaluation; neither is a dependency.
@@ -21,7 +23,11 @@ assignment  = IDENTIFIER "=" expression
 conditional = "if" expression NEWLINE block ("else" NEWLINE block)? "end"
 loop        = "while" expression NEWLINE block "end"
 block       = NEWLINE* (statement NEWLINE+)*
-expression  = addition (comparison addition)?
+expression  = disjunction
+disjunction = conjunction ("or" conjunction)*
+conjunction = negation ("and" negation)*
+negation    = "not" negation | comparison_expression
+comparison_expression = addition (comparison addition)?
 comparison  = "==" | "!=" | "<" | "<=" | ">" | ">="
 addition    = term (("+" | "-") term)*
 term        = unary (("*" | "/") unary)*
@@ -29,17 +35,20 @@ unary       = ("+" | "-") unary | call
 call        = primary ("(" arguments? ")")*
 call_statement = primary ("(" arguments? ")")+
 arguments   = expression ("," expression)*
-primary     = INTEGER | "true" | "false" | "null" | IDENTIFIER | "(" expression ")"
+primary     = NUMBER | STRING | "true" | "false" | "null" | IDENTIFIER | "(" expression ")"
+NUMBER      = DIGIT+ ("." DIGIT+)?
+DIGIT       = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9"
 ```
 
 EOF above marks the end of input; it is not a source keyword. The last
 statement may end at EOF instead of a newline. Blank lines are ignored.
-`#` comments extend to the end of a line. CRLF and CR line endings are
-normalized by the lexer. Empty files and comment-only files print nothing.
+Outside string literals, `#` comments extend to the end of a line. CRLF and
+CR line endings are normalized by the lexer. Empty files and comment-only files print nothing.
 
 Keywords are English and case-sensitive. Names start with an ASCII letter
 or underscore and continue with ASCII letters, digits, or underscores.
-Integer literals contain ASCII digits only. Indentation has no meaning.
+Numeric literals contain ASCII digits only, optionally with a point between
+nonempty digit sequences. Indentation has no meaning.
 Parentheses group expressions; there are no multiline expressions.
 
 The `if`/`while` condition, `else`, and statements inside a block must end
@@ -52,20 +61,22 @@ any block. A `return` statement is accepted only inside a function body,
 including that function's nested if/while blocks. Signatures, return statements,
 and call statements follow the same newline rules as other statements.
 Defaults, named arguments, trailing commas, and multiline expressions are not
-supported. Decimal literals, strings, modules, and graphics are not implemented.
+supported. Modules and graphics are not implemented.
 Assignment remains a statement, never an expression; `show x = 1` and
 `x = y = 1` are syntax errors.
 
 ## Values and Arithmetic
 
-Values are integers, floating-point results, booleans, null, or function values.
+Values are integers, floats, strings, booleans, null, or function values.
 Boolean literals are `true` and `false`; the null literal is `null`.
 Despite Python's bool/int relationship, Auren treats booleans as a separate
 type and never coerces them to numbers. Calls have the highest precedence,
 followed by unary signs, then multiplication and division,
-followed by addition and subtraction. Binary operators of equal precedence
-associate left to right. The interpreter evaluates the existing AST,
-visiting binary operands left to right without reparsing expressions.
+followed by addition and subtraction, comparisons, `not`, `and`, and `or`
+(from tightest to loosest). Arithmetic and binary logical operators of equal
+precedence associate left to right. Comparisons never chain. The interpreter
+evaluates the existing AST, visiting selected operands left to right without
+reparsing expressions.
 
 | Source expression | Printed value |
 | --- | --- |
@@ -79,7 +90,13 @@ visiting binary operands left to right without reparsing expressions.
 
 Addition, subtraction, and multiplication of two integers preserve integer
 values. Division always produces a float, including exact quotients.
-Subsequent operations can combine these floats with integers. `show` uses
+Subsequent operations can combine these floats with integers. Decimal literals
+such as `0.5`, `12.5`, and `100.0` also produce floats. A sign remains a unary
+operator. `.5`, `1.`, exponents (`1e2`, `1.0E-2`), and extra decimal points
+are rejected. Float conversion and arithmetic use host float precision and
+range, including rounded results, underflow, and infinity. For example,
+`0.1 + 0.2` prints `0.30000000000000004`; `100.0 - 12.5` prints `87.5`.
+There is no decimal-exact numeric type. `show` uses
 Python's numeric string representation for numbers, lowercase `true` or `false`
 for booleans and `null` for null, and appends exactly one newline.
 Showing a function value is an Auren error; no Python representation is emitted.
@@ -95,6 +112,79 @@ an oversized integer displayed by `show` is an error at its expression's
 token (literal, name, or operator). Intermediate integer arithmetic is not
 limited by that text conversion rule. Auren does not alter or disable the
 host's conversion limits.
+
+## Strings
+
+A string is delimited by double quotes and may contain Unicode characters.
+Its token retains the original lexeme, including quotes and escape spellings,
+and the opening quote's one-based line/column. Columns count source characters,
+including backslashes; escape decoding does not change later token positions.
+Unicode content is preserved without normalization.
+
+The only escapes are:
+
+| Source escape | Decoded content |
+| --- | --- |
+| `\"` | Double quote |
+| `\\` | Backslash |
+| `\n` | Line feed |
+| `\r` | Carriage return |
+| `\t` | Tab |
+
+An unknown escape reports the backslash location. An unterminated string,
+including a trailing backslash at EOF, reports its opening quote. Physical
+LF, CRLF, and CR line endings inside a literal are rejected, even following
+a backslash; the diagnostic points to the newline (after normalizing line
+endings). Escaped `\n` and `\r` are content, not physical source line breaks.
+`#` inside a literal is content, not a comment.
+
+`show` prints the decoded content without quotes and appends one newline;
+embedded escaped line endings and tabs are preserved. Two strings support
+concatenation with `+` and content equality/inequality with `==` and `!=`.
+There is no implicit conversion. A string mixed with a number, boolean, null,
+or function in these operations is an error. Strings support no ordering,
+unary signs, other arithmetic, interpolation, indexing, methods, or multiline
+literals. String values can be stored, reassigned, passed to functions, and
+returned using the existing binding and call rules.
+
+## Boolean Logic and Short Circuit
+
+Precedence from lowest to highest is `or`, `and`, `not`, comparisons,
+addition/subtraction, multiplication/division, unary signs, and calls.
+`not` can repeat: `not not true` is `true`. Thus `not 1 < 2` means
+`not (1 < 2)`, and `true or false and false` is `true`.
+Comparison chains remain syntax errors, including inside logical expressions.
+
+All three operators require actual booleans; numbers, strings (including the
+empty string), null, and functions never use Python truthiness. `not` checks
+its operand and returns the opposite boolean.
+
+`and` and `or` evaluate left to right, once per selected operand. A non-boolean
+left operand raises an Auren error at the operator before evaluating the
+right operand. `false and RHS` returns `false` without evaluating RHS;
+`true or RHS` returns `true` without evaluating RHS. Otherwise RHS is evaluated
+and must be boolean; its value is the boolean result. Skipped operands do not
+read names, cause division errors, invoke functions, or change state. All
+operands must still lex and parse before execution starts.
+
+Logical operators themselves charge no expression steps. Only invocations
+that execute, and their bodies, consume the existing shared budget. Side
+effects from evaluated operands remain after later errors; there is no rollback.
+
+`examples/basic_values.aur` combines decimals, string concatenation, and logic:
+
+```text
+let health = 100.0
+let damage = 12.5
+let remaining = health - damage
+let label = "Knight"
+show label + ": ready"
+show remaining
+show remaining > 0 and not (damage < 0)
+```
+
+Running `PYTHONPATH=src python -m auren run examples/basic_values.aur` produces
+exactly `"Knight: ready\n87.5\ntrue\n"`, with empty stderr and exit code 0.
 
 ## Declarations and Execution
 
@@ -132,12 +222,14 @@ Explicit grouping is allowed: `(1 < 2) == true` is `true`.
 Every comparison returns a boolean that may be stored in a `let` declaration.
 Ordering (`<`, `<=`, `>`, `>=`) requires two numbers, including
 mixed integers and division-produced floats. Equality (`==`, `!=`) accepts
-two numbers, two booleans, or two null values. `null == null` is `true`;
+two numbers, two strings, two booleans, or two null values.
+`null == null` is `true`;
 `null != null` is `false`. Mixing null with any other type, or a boolean
 with a number, is a runtime error. Functions do not support equality, including
-comparison with themselves. Only numbers support arithmetic and ordering;
-booleans, null, and functions are rejected by both unary signs and all binary
-arithmetic operators.
+comparison with themselves. Strings cannot compare for equality with any
+other type. Ordering requires numbers. Arithmetic requires numbers except for
+`string + string` concatenation. Booleans, null, and functions are rejected by
+both unary signs and all binary arithmetic operators.
 
 ```text
 let health = 100
@@ -182,8 +274,8 @@ before failing with division by zero, `x = that_function()` raises the error
 and `x` remains `99`. A failed right-hand side without side effects leaves
 the old value unchanged. Assigning an unknown name is an error at that
 assignment's identifier. Values may change between
-numbers, booleans, null, and functions; operations and conditions still enforce
-their existing type rules.
+numbers, strings, booleans, null, and functions; operations and conditions
+still enforce their existing type rules.
 
 ```text
 let health = 100
@@ -284,6 +376,7 @@ no separate check charge. Function declarations and executed returns are
 instructions. A call statement is also an instruction. A valid invocation
 adds one step before body entry, after evaluating arguments and validating
 callee, arity, and depth. Other expression evaluation adds no steps.
+Short-circuit operators do not charge expression steps or charge skipped calls.
 Calls never reset the budget. Falling off a body adds no return-instruction
 step; an explicit bare return does.
 
@@ -375,7 +468,8 @@ example.aur: Division by zero at line 1, column 8.
 - A duplicate declaration points to the repeated declaration's name.
 - Division by zero, including a computed or floating-point zero, points
   to the division operator.
-- Operand type errors point to the arithmetic or comparison operator.
+- Operand type errors point to the arithmetic, comparison, or logical operator.
+- Malformed decimal and string literals report their offending source location.
 - A non-boolean condition points to its `if` or `while` keyword.
 - Comparison chains point to the second comparison operator.
 - An assignment to an undeclared name points to the assignment's identifier.

@@ -12,7 +12,7 @@ through an existing library. Auren is not a project to build its own game engine
 ## See it run
 
 The CLI runs source through a lexer, parser/AST, and an interpreter for
-numbers, booleans, null, functions, conditionals, and loops.
+numbers, strings, booleans, null, functions, conditionals, and loops.
 From the checkout root, with Python 3.10 or newer available as `python`:
 
 **Linux / macOS**
@@ -43,8 +43,9 @@ is required for this example. Use `python3` instead if that is your Python
 Implemented:
 
 - Lexer and parser with line and column diagnostics.
-- An abstract syntax tree and an interpreter for numbers, booleans, null, and function values.
-- Integer literals, variables, arithmetic, parentheses, and unary signs.
+- An abstract syntax tree and an interpreter for numbers, strings, booleans, null, and function values.
+- Integer and decimal literals, string concatenation, arithmetic, parentheses, and unary signs.
+- Strict boolean `and`, `or`, and `not`, with short-circuit evaluation.
 - `let` declarations, reassignment, `show` output, and comparisons.
 - Scoped `if/else/end` and `while/end` blocks.
 - Top-level functions, positional parameters, calls, and early returns.
@@ -54,8 +55,8 @@ Implemented:
 
 Auren executes programs with functions, null, conditionals, reassignment,
 and while loops. It is not a complete language and cannot run games yet.
-Collections, decimal literals, strings, modules, and graphics are not
-implemented. No performance claims have been established.
+Collections, modules, and graphics are not implemented. No performance
+claims have been established.
 
 ## Run a Program
 
@@ -90,7 +91,8 @@ directory, or may be absolute. The CLI does not change that directory.
 ## Language Core
 
 - Statements are separated by newlines; a final newline is optional.
-- `#` starts a comment. Blank lines, comments, and empty files are valid.
+- `#` starts a comment outside string literals. Blank lines, comments,
+  and empty files are valid.
 - `let name = expression` declares a variable for this program execution.
   Previous declarations can be referenced in later expressions. Redeclaring
   a name in the same scope is an error. `name = expression` updates the nearest
@@ -100,10 +102,12 @@ directory, or may be absolute. The CLI does not change that directory.
   remain; there is no rollback. Without such effects, the old value is unchanged.
 - `show expression` prints one value and a newline; booleans print as `true` or
   `false` and null as `null`. Showing a function directly is an error.
-- Numeric literals contain integer digits only. Names use ASCII letters, digits,
-  and underscores and cannot start with a digit. Indentation has no meaning.
+- Numeric literals use ASCII digits: integers or decimals such as `0.5` and
+  `100.0`. Exponents, `.5`, and `1.` are rejected. Signs remain unary operators.
+  Names use ASCII letters, digits, and underscores and cannot start with a digit.
+  Indentation has no meaning.
 - Calls bind most tightly, followed by unary `+` and `-`, then `*` and `/`,
-  then `+` and `-`.
+  then `+` and `-`, comparisons, `not`, `and`, and finally `or`.
   Binary operators at the same precedence associate left to right;
   parentheses override precedence.
 - Integer addition, subtraction, and multiplication produce integers.
@@ -113,10 +117,12 @@ directory, or may be absolute. The CLI does not change that directory.
 - Boolean literals are `true` and `false`; comparisons can be stored with `let`.
 - Arithmetic binds before `==`, `!=`, `<`, `<=`, `>`, and `>=`.
   Unparenthesized comparison chains such as `1 < x < 10` are rejected.
-- Ordering requires two numbers. Equality accepts two numbers, two booleans,
-  or two null values. `null == null` is `true` and `null != null` is `false`.
+- Ordering requires two numbers. Equality accepts two numbers, two strings,
+  two booleans, or two null values. `null == null` is `true` and
+  `null != null` is `false`.
   Mixing null with another type or booleans with numbers is an error.
-  Only numbers participate in arithmetic; functions never support equality.
+  Strings cannot mix with other types in equality. Arithmetic requires numbers,
+  except that `string + string` concatenates. Functions never support equality.
 - `if` requires a boolean and executes only the selected branch. `else` is
   optional; `end` closes each block. Nesting is supported; indentation is visual.
 - Each branch has a local scope: it can read and shadow outer names, but its
@@ -146,6 +152,52 @@ See [the core specification](docs/language-core-v0.1.md) for the grammar,
 numeric semantics, and interpreter API. Python's integer string conversion
 limits and exceptions from floating-point conversion are reported as source
 errors; no host conversion limits are disabled.
+
+## Basic Values and Short-Circuit Logic
+
+`examples/basic_values.aur`:
+
+```text
+let health = 100.0
+let damage = 12.5
+let remaining = health - damage
+let label = "Knight"
+show label + ": ready"
+show remaining
+show remaining > 0 and not (damage < 0)
+```
+
+```bash
+PYTHONPATH=src python -m auren run examples/basic_values.aur
+```
+
+Exact output, with empty stderr and exit 0:
+
+```text
+Knight: ready
+87.5
+true
+```
+
+Decimals produce Python floats with the existing precision and display rules;
+for example, `0.1 + 0.2` prints `0.30000000000000004`. Integers keep their
+existing conversion limits and diagnostics.
+
+Strings use double quotes, preserve Unicode, and accept only `\"`, `\\`,
+`\n`, `\r`, and `\t` escapes. `show` prints their content without quotes and
+adds a newline. Unknown escapes, unterminated literals, and physical newlines
+inside literals are source errors. A `#` inside a string is ordinary content.
+Only two strings can concatenate or compare with `==` / `!=`; strings do not
+support ordering, other arithmetic, or implicit conversion. There is no
+interpolation, indexing, method access, or multiline string syntax.
+
+`and`, `or`, and repeated `not` require actual booleans, without truthiness.
+`false and RHS` and `true or RHS` skip the right operand completely.
+A non-boolean left operand fails before evaluating the right operand.
+Otherwise the right operand must also be boolean. These operators add no
+expression steps; only calls that actually execute consume invocation/body
+steps. All source still has to parse, including skipped operands. Existing
+scopes, isolated runs, and the absence of rollback remain unchanged.
 
 ## Conditional Example
 
@@ -282,6 +334,7 @@ In PowerShell, set `$env:PYTHONPATH = "src"` and run
 - `examples/health.aur`: executable numeric example.
 - `examples/health_loop.aur`: reassignment and while-loop example.
 - `examples/damage_function.aur`: parameters, calls, and early return.
+- `examples/basic_values.aur`: decimals, strings, and short-circuit logic.
 - `tests/`: automated tests using Python's built-in `unittest`.
 
 ## Future Work
@@ -311,8 +364,8 @@ Execution and test commands are in [See it run](#see-it-run) and
 [Development Setup and Tests](#development-setup-and-tests).
 
 The tests cover lexing, parsing, numeric and boolean interpretation, branch
-scopes, conditionals, reassignment, loops, functions, null, step/depth limits,
-and real CLI processes.
+scopes, conditionals, reassignment, loops, functions, null, decimal and string
+literals, short-circuit logic, step/depth limits, and real CLI processes.
 Parsing source produces an AST; the interpreter evaluates that AST, and the CLI
 executes UTF-8 source files. The health example prints `75` followed by a newline,
 with empty stderr and exit code 0. This milestone adds no third-party dependencies.

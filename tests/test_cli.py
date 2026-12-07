@@ -102,7 +102,7 @@ class CliTests(unittest.TestCase):
         cases = [
             ("show 1\nlet hp =", "Expected an expression at line 2, column 9."),
             ("let hp = 1\n= 2", "Expected 'let', 'show', 'if', 'while', 'function', 'return', an assignment, or a call at line 2, column 1."),
-            ("show 1.5", "Unexpected character '.' at line 1, column 7."),
+            ("show 1.5.0", "Unexpected character '.' at line 1, column 9."),
         ]
         for source, message in cases:
             with self.subTest(source=source):

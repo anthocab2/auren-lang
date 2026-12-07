@@ -20,6 +20,7 @@ from auren.ast_nodes import (
     Number,
     Program,
     ShowStatement,
+    String,
     Statement,
     Unary,
     Variable,
@@ -36,7 +37,7 @@ class FunctionValue:
 
 
 NumericValue = int | float
-Value = NumericValue | bool | None | FunctionValue
+Value = NumericValue | str | bool | None | FunctionValue
 
 
 class _ReturnSignal(Exception):
@@ -222,7 +223,24 @@ class Interpreter:
         if isinstance(expression, Boolean):
             return expression.token.type == TokenType.TRUE
 
+        if isinstance(expression, String):
+            # The lexer already validated delimiters and the five supported escapes.
+            escapes = {'"': '"', "\\": "\\", "n": "\n", "r": "\r", "t": "\t"}
+            content = expression.token.lexeme[1:-1]
+            characters = []
+            index = 0
+            while index < len(content):
+                character = content[index]
+                if character == "\\":
+                    index += 1
+                    character = escapes[content[index]]
+                characters.append(character)
+                index += 1
+            return "".join(characters)
+
         if isinstance(expression, Number):
+            if "." in expression.token.lexeme:
+                return float(expression.token.lexeme)
             try:
                 return int(expression.token.lexeme)
             except ValueError:
@@ -240,6 +258,12 @@ class Interpreter:
 
         if isinstance(expression, Unary):
             operand = self._evaluate(expression.operand, environment)
+            if expression.operator.type == TokenType.NOT:
+                if type(operand) is not bool:
+                    raise AurenRuntimeError(
+                        "Logical 'not' requires a boolean", expression.operator
+                    )
+                return not operand
             if type(operand) not in (int, float):
                 raise AurenRuntimeError("Arithmetic requires numbers", expression.operator)
             if expression.operator.type == TokenType.PLUS:
@@ -250,12 +274,34 @@ class Interpreter:
 
         if isinstance(expression, Binary):
             left = self._evaluate(expression.left, environment)
-            right = self._evaluate(expression.right, environment)
             operator = expression.operator.type
+            if operator in (TokenType.AND, TokenType.OR):
+                if type(left) is not bool:
+                    raise AurenRuntimeError(
+                        f"Logical {expression.operator.lexeme!r} requires booleans",
+                        expression.operator,
+                    )
+                if (operator == TokenType.AND and not left
+                        or operator == TokenType.OR and left):
+                    return left
+                right = self._evaluate(expression.right, environment)
+                if type(right) is not bool:
+                    raise AurenRuntimeError(
+                        f"Logical {expression.operator.lexeme!r} requires booleans",
+                        expression.operator,
+                    )
+                return right
+            right = self._evaluate(expression.right, environment)
             has_non_number = type(left) not in (int, float) or type(right) not in (int, float)
             if operator in (TokenType.EQUAL_EQUAL, TokenType.BANG_EQUAL):
                 if isinstance(left, FunctionValue) or isinstance(right, FunctionValue):
                     raise AurenRuntimeError("Functions do not support equality", expression.operator)
+                if type(left) is str or type(right) is str:
+                    if type(left) is not str or type(right) is not str:
+                        raise AurenRuntimeError(
+                            "String equality requires two strings", expression.operator
+                        )
+                    return left == right if operator == TokenType.EQUAL_EQUAL else left != right
                 if left is None or right is None:
                     if left is not None or right is not None:
                         raise AurenRuntimeError(
@@ -280,6 +326,8 @@ class Interpreter:
                 if operator == TokenType.GREATER:
                     return left > right
                 return left >= right
+            if operator == TokenType.PLUS and type(left) is str and type(right) is str:
+                return left + right
             if has_non_number:
                 raise AurenRuntimeError("Arithmetic requires numbers", expression.operator)
             try:
@@ -345,7 +393,7 @@ class Interpreter:
     def _location_token(expression: Expression) -> Token:
         """Locate a result that cannot be converted to output text."""
 
-        if isinstance(expression, (Number, Boolean, Null)):
+        if isinstance(expression, (Number, String, Boolean, Null)):
             return expression.token
         if isinstance(expression, Variable):
             return expression.name

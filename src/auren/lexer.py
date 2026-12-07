@@ -13,6 +13,9 @@ KEYWORDS = {
     "function": TokenType.FUNCTION,
     "return": TokenType.RETURN,
     "null": TokenType.NULL,
+    "and": TokenType.AND,
+    "or": TokenType.OR,
+    "not": TokenType.NOT,
     "else": TokenType.ELSE,
     "end": TokenType.END,
 }
@@ -89,10 +92,60 @@ def tokenize(source: str) -> list[Token]:
         start = index
         start_column = column
 
+        if character == '"':
+            index += 1
+            column += 1
+            while index < len(source) and source[index] != '"':
+                if source[index] == "\n":
+                    raise LexerError(
+                        f"Physical newline in string at line {line}, column {column}."
+                    )
+                if source[index] == "\\":
+                    escape_column = column
+                    index += 1
+                    column += 1
+                    if index == len(source):
+                        break
+                    if source[index] == "\n":
+                        raise LexerError(
+                            f"Physical newline in string at line {line}, column {column}."
+                        )
+                    if source[index] not in '"\\nrt':
+                        raise LexerError(
+                            f"Unknown string escape {source[index]!r} "
+                            f"at line {line}, column {escape_column}."
+                        )
+                index += 1
+                column += 1
+            if index == len(source):
+                raise LexerError(
+                    f"Unterminated string at line {line}, column {start_column}."
+                )
+            index += 1
+            column += 1
+            tokens.append(Token(TokenType.STRING, source[start:index], line, start_column))
+            continue
+
         if is_digit(character):
             while index < len(source) and is_digit(source[index]):
                 index += 1
                 column += 1
+
+            if index < len(source) and source[index] == ".":
+                index += 1
+                column += 1
+                if index == len(source) or not is_digit(source[index]):
+                    raise LexerError(
+                        f"Expected digits after decimal point "
+                        f"at line {line}, column {column}."
+                    )
+                while index < len(source) and is_digit(source[index]):
+                    index += 1
+                    column += 1
+            if index < len(source) and source[index] in "eE":
+                raise LexerError(
+                    f"Exponents are not supported at line {line}, column {column}."
+                )
 
             tokens.append(
                 Token(
