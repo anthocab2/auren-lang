@@ -1,0 +1,20 @@
+# Illustrative only: two request IDs, one unit of stock, one run.
+let stock = 1
+let accepted = [false, false]
+
+function reserve(id)
+    if accepted[id]
+        return true
+    end
+    if stock == 0
+        return false
+    end
+    stock = stock - 1
+    accepted[id] = true
+    return true
+end
+
+show reserve(0)
+show reserve(0)
+show reserve(1)
+show stock

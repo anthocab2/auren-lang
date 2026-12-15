@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="758" viewBox="0 0 1120 758" role="img" aria-labelledby="title desc">
+  <title id="title">Auren: execution today and verification under study</title>
+  <desc id="desc">The CLI reads an Auren program and passes it through a lexer, parser and tree-walking interpreter. Structured diagnostics are next. Comparing two versions against a rule is a proposed off-line experiment, not part of run.</desc>
+  <style>
+    text { font-family: "DejaVu Sans", Arial, sans-serif; fill: #f5f8ff; }
+    .mono { font-family: "DejaVu Sans Mono", "Courier New", monospace; }
+    .bold { font-weight: 700; }
+    .muted { fill: #bbcadf; }
+    .mint { fill: #65efd1; }
+    .iris { fill: #c5b6ff; }
+    .amber { fill: #ffcc83; }
+  </style>
+  <defs>
+    <marker id="go" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7Z" fill="#65efd1"/></marker>
+    <marker id="later" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7Z" fill="#b8a7ff"/></marker>
+  </defs>
+  <rect width="1120" height="758" rx="20" fill="#0b172a"/>
+  <text x="32" y="47" font-size="20" class="mono mint" text-anchor="start">01   /   RUN TODAY</text>
+  <text x="1088" y="47" font-size="17" class="mono muted" text-anchor="end">PYTHON  ·  TREE-WALK INTERPRETER</text>
+  <rect x="29" y="74" width="249" height="119" rx="14" fill="#172941" stroke="#354966" stroke-width="1.6"/>
+  <text x="46" y="108" font-size="24" class="bold" text-anchor="start">CLI</text>
+  <text x="46" y="143" font-size="20" class="muted" text-anchor="start">Read UTF-8</text>
+  <text x="46" y="172" font-size="18" class="mono mint" text-anchor="start">.aur source</text>
+  <rect x="299" y="74" width="249" height="119" rx="14" fill="#172941" stroke="#354966" stroke-width="1.6"/>
+  <text x="316" y="108" font-size="24" class="bold" text-anchor="start">Lexer</text>
+  <text x="316" y="143" font-size="20" class="muted" text-anchor="start">Scan text</text>
+  <text x="316" y="172" font-size="18" class="mono mint" text-anchor="start">tokens</text>
+  <rect x="569" y="74" width="249" height="119" rx="14" fill="#172941" stroke="#354966" stroke-width="1.6"/>
+  <text x="586" y="108" font-size="24" class="bold" text-anchor="start">Parser</text>
+  <text x="586" y="143" font-size="20" class="muted" text-anchor="start">Check syntax</text>
+  <text x="586" y="172" font-size="18" class="mono mint" text-anchor="start">syntax tree</text>
+  <rect x="839" y="74" width="249" height="119" rx="14" fill="#172941" stroke="#354966" stroke-width="1.6"/>
+  <text x="856" y="108" font-size="24" class="bold" text-anchor="start">Interpreter</text>
+  <text x="856" y="143" font-size="20" class="muted" text-anchor="start">Evaluate AST</text>
+  <text x="856" y="172" font-size="18" class="mono mint" text-anchor="start">values + effects</text>
+  <g fill="none" stroke="#65efd1" stroke-width="2" marker-end="url(#go)">
+    <path d="M279 132h17"/>
+    <path d="M549 132h17"/>
+    <path d="M819 132h17"/>
+  </g>
+  <path d="M963 194v24" fill="none" stroke="#65efd1" stroke-width="2" marker-end="url(#go)"/>
+  <rect x="29" y="221" width="1059" height="65" rx="14" fill="#102f39" stroke="#23585b" stroke-width="1.6"/>
+  <text x="49" y="262" font-size="21" class="bold mint" text-anchor="start">Program output</text>
+  <text x="268" y="262" font-size="20" class="mono" text-anchor="start">stdout</text>
+  <text x="474" y="262" font-size="21" class="bold mint" text-anchor="start">Controlled errors</text>
+  <text x="708" y="262" font-size="20" class="mono" text-anchor="start">stderr  ·  nonzero exit code</text>
+  <rect x="29" y="312" width="1059" height="75" rx="14" fill="#2c2730" stroke="#665039" stroke-width="1.6"/>
+  <text x="48" y="357" font-size="19" class="mono amber" text-anchor="start">NEXT   /   AUR-007A</text>
+  <text x="305" y="357" font-size="21" class="" text-anchor="start">Consistent error codes and optional JSON across all stages.</text>
+  <path d="M29 421H1088" stroke="#354966" stroke-width="1.5"/>
+  <text x="32" y="468" font-size="20" class="mono iris" text-anchor="start">02   /   COMPARE CHANGES</text>
+  <text x="1088" y="468" font-size="17" class="mono muted" text-anchor="end">PROPOSAL  ·  OUTSIDE NORMAL EXECUTION</text>
+  <rect x="29" y="493" width="294" height="67" rx="14" fill="#222640" stroke="#605980" stroke-width="1.6"/>
+  <text x="176" y="535" font-size="20" class="bold" text-anchor="middle">Baseline version</text>
+  <rect x="29" y="579" width="294" height="67" rx="14" fill="#222640" stroke="#605980" stroke-width="1.6"/>
+  <text x="176" y="621" font-size="20" class="bold" text-anchor="middle">Candidate version</text>
+  <g fill="none" stroke="#b8a7ff" stroke-dasharray="5 4" stroke-width="2.3">
+    <path d="M324 526h39v86h-39"/>
+    <path d="M363 568h44" marker-end="url(#later)"/>
+    <path d="M711 568h79" marker-end="url(#later)"/>
+  </g>
+  <rect x="411" y="493" width="299" height="153" rx="14" fill="#252943" stroke="#716596" stroke-width="1.6"/>
+  <text x="560" y="536" font-size="22" class="bold" text-anchor="middle">Compare behavior</text>
+  <text x="560" y="575" font-size="20" class="muted" text-anchor="middle">Same inputs</text>
+  <text x="560" y="606" font-size="20" class="muted" text-anchor="middle">Explicit rules</text>
+  <rect x="794" y="493" width="294" height="153" rx="14" fill="#252943" stroke="#716596" stroke-width="1.6"/>
+  <text x="940" y="536" font-size="22" class="bold" text-anchor="middle">Evidence</text>
+  <text x="940" y="575" font-size="20" class="muted" text-anchor="middle">Observed differences</text>
+  <text x="940" y="606" font-size="20" class="muted" text-anchor="middle">Reproduction steps</text>
+  <text x="32" y="707" font-size="22" class="iris" text-anchor="start">If the check runs out of time, report an inconclusive result.</text>
+</svg>
