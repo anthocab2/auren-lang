@@ -34,6 +34,8 @@ SYMBOLS = {
     "/": TokenType.SLASH,
     "(": TokenType.LEFT_PAREN,
     ")": TokenType.RIGHT_PAREN,
+    "[": TokenType.LEFT_BRACKET,
+    "]": TokenType.RIGHT_BRACKET,
     ",": TokenType.COMMA,
 }
 

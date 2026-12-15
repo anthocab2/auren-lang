@@ -1,0 +1,8 @@
+let inventory = ["sword", "potion"]
+append(inventory, "key")
+inventory[1] = "shield"
+let i = 0
+while i < len(inventory)
+    show inventory[i]
+    i = i + 1
+end

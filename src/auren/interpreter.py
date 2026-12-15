@@ -15,6 +15,9 @@ from auren.ast_nodes import (
     Null,
     ReturnStatement,
     IfStatement,
+    Index,
+    IndexAssignmentStatement,
+    ListLiteral,
     Expression,
     LetStatement,
     Number,
@@ -36,8 +39,23 @@ class FunctionValue:
     declaration: FunctionStatement
 
 
+@dataclass(frozen=True, eq=False, repr=False)
+class NativeFunctionValue:
+    """One of the explicitly supported natives, without arbitrary host access."""
+
+    name: str
+    arity: int
+
+
+@dataclass(eq=False, repr=False)
+class ListValue:
+    """Mutable list identity; never compare or render its backing Python list."""
+
+    items: list["Value"]
+
+
 NumericValue = int | float
-Value = NumericValue | str | bool | None | FunctionValue
+Value = NumericValue | str | bool | None | FunctionValue | NativeFunctionValue | ListValue
 
 
 class _ReturnSignal(Exception):
@@ -85,6 +103,7 @@ class Interpreter:
         self.max_call_depth = max_call_depth
         self._call_stack: list[tuple[str, Token]] = []
         self._globals: dict[str, Value] = {}
+        self._natives: dict[str, Value] = {}
         self.max_steps = max_steps
         self._steps_remaining = max_steps
 
@@ -94,7 +113,11 @@ class Interpreter:
         self._steps_remaining = self.max_steps
         self._call_stack = []
         self._globals = {}
-        environment: ChainMap[str, Value] = ChainMap(self._globals)
+        self._natives = {
+            "len": NativeFunctionValue("len", 1),
+            "append": NativeFunctionValue("append", 2),
+        }
+        environment: ChainMap[str, Value] = ChainMap(self._globals, self._natives)
         output = self.output if self.output is not None else sys.stdout
         self._output = output
 
@@ -124,10 +147,20 @@ class Interpreter:
             self._evaluate(statement.expression, environment)
             return
 
+        if isinstance(statement, IndexAssignmentStatement):
+            target, index = self._resolve_index(statement.target, environment)
+            value = self._evaluate(statement.value, environment)
+            target.items[index] = value
+            return
+
         if isinstance(statement, AssignmentStatement):
             name = statement.name.lexeme
             for scope in environment.maps:
                 if name in scope:
+                    if scope is self._natives:
+                        raise AurenRuntimeError(
+                            f"Cannot assign to native name {name!r}", statement.name
+                        )
                     value = self._evaluate(statement.value, environment)
                     scope[name] = value
                     return
@@ -170,7 +203,11 @@ class Interpreter:
 
         if isinstance(statement, ShowStatement):
             value = self._evaluate(statement.expression, environment)
-            if isinstance(value, FunctionValue):
+            if isinstance(value, ListValue):
+                raise AurenRuntimeError(
+                    "Cannot show a list value", self._location_token(statement.expression)
+                )
+            if isinstance(value, (FunctionValue, NativeFunctionValue)):
                 raise AurenRuntimeError(
                     "Cannot show a function value", self._location_token(statement.expression)
                 )
@@ -201,6 +238,8 @@ class Interpreter:
     def _statement_token(cls, statement: Statement) -> Token:
         """Locate an instruction whose execution budget is exhausted."""
 
+        if isinstance(statement, IndexAssignmentStatement):
+            return statement.target.bracket
         if isinstance(statement, (LetStatement, AssignmentStatement, FunctionStatement)):
             return statement.name
         if isinstance(statement, (IfStatement, WhileStatement, ReturnStatement)):
@@ -212,6 +251,13 @@ class Interpreter:
     def _evaluate(
         self, expression: Expression, environment: ChainMap[str, Value]
     ) -> Value:
+        if isinstance(expression, ListLiteral):
+            return ListValue([self._evaluate(item, environment) for item in expression.elements])
+
+        if isinstance(expression, Index):
+            target, index = self._resolve_index(expression, environment)
+            return target.items[index]
+
         if isinstance(expression, Null):
             return None
 
@@ -294,7 +340,10 @@ class Interpreter:
             right = self._evaluate(expression.right, environment)
             has_non_number = type(left) not in (int, float) or type(right) not in (int, float)
             if operator in (TokenType.EQUAL_EQUAL, TokenType.BANG_EQUAL):
-                if isinstance(left, FunctionValue) or isinstance(right, FunctionValue):
+                if isinstance(left, ListValue) or isinstance(right, ListValue):
+                    raise AurenRuntimeError("Lists do not support equality", expression.operator)
+                if (isinstance(left, (FunctionValue, NativeFunctionValue))
+                        or isinstance(right, (FunctionValue, NativeFunctionValue))):
                     raise AurenRuntimeError("Functions do not support equality", expression.operator)
                 if type(left) is str or type(right) is str:
                     if type(left) is not str or type(right) is not str:
@@ -352,17 +401,53 @@ class Interpreter:
 
         raise TypeError(f"Unsupported AST expression: {type(expression).__name__}")
 
-    def _invoke(self, callee: Value, arguments: list[Value], call: Call) -> Value:
-        """Validate after evaluation, then enter a global-based local call scope."""
+    def _resolve_index(
+        self, expression: Index, environment: ChainMap[str, Value]
+    ) -> tuple[ListValue, int]:
+        """Evaluate target then index once; validate before a write's RHS."""
 
-        if not isinstance(callee, FunctionValue):
+        target = self._evaluate(expression.collection, environment)
+        index = self._evaluate(expression.index, environment)
+        if not isinstance(target, ListValue):
+            raise AurenRuntimeError("Indexing requires a list", expression.bracket)
+        if type(index) is not int:
+            raise AurenRuntimeError("List index must be an integer", expression.bracket)
+        if index < 0 or index >= len(target.items):
+            raise AurenRuntimeError("List index out of range", expression.bracket)
+        return target, index
+
+    def _invoke_native(
+        self, native: NativeFunctionValue, arguments: list[Value], token: Token
+    ) -> Value:
+        """Dispatch only len/append after ordinary argument and arity checks."""
+
+        target = arguments[0]
+        if not isinstance(target, ListValue):
+            raise AurenRuntimeError(f"Native {native.name!r} requires a list", token)
+        self._consume_step(token)
+        if native.name == "len":
+            return len(target.items)
+        if native.name == "append":
+            target.items.append(arguments[1])
+            return None
+        raise TypeError("Unsupported native function")
+
+    def _invoke(self, callee: Value, arguments: list[Value], call: Call) -> Value:
+        """Validate after evaluation, then dispatch a native or enter an Auren body."""
+
+        if not isinstance(callee, (FunctionValue, NativeFunctionValue)):
             raise AurenRuntimeError("Value is not callable", call.paren)
-        declaration = callee.declaration
-        if len(arguments) != len(declaration.parameters):
+        arity = (
+            callee.arity if isinstance(callee, NativeFunctionValue)
+            else len(callee.declaration.parameters)
+        )
+        if len(arguments) != arity:
             raise AurenRuntimeError(
-                f"Expected {len(declaration.parameters)} arguments but got {len(arguments)}",
-                call.paren,
+                f"Expected {arity} arguments but got {len(arguments)}", call.paren
             )
+        if isinstance(callee, NativeFunctionValue):
+            return self._invoke_native(callee, arguments, call.paren)
+        declaration = callee.declaration
         if len(self._call_stack) >= self.max_call_depth:
             raise AurenRuntimeError(
                 f"Maximum call depth of {self.max_call_depth} exceeded", call.paren
@@ -370,7 +455,7 @@ class Interpreter:
         self._consume_step(call.paren)
         local = {parameter.lexeme: value
                  for parameter, value in zip(declaration.parameters, arguments)}
-        environment = ChainMap(local, self._globals)
+        environment = ChainMap(local, self._globals, self._natives)
         self._call_stack.append((declaration.name.lexeme, call.paren))
         try:
             for statement in declaration.body:
@@ -393,6 +478,8 @@ class Interpreter:
     def _location_token(expression: Expression) -> Token:
         """Locate a result that cannot be converted to output text."""
 
+        if isinstance(expression, (ListLiteral, Index)):
+            return expression.bracket
         if isinstance(expression, (Number, String, Boolean, Null)):
             return expression.token
         if isinstance(expression, Variable):

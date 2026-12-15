@@ -66,7 +66,26 @@ class Call:
     arguments: tuple["Expression", ...]
 
 
-Expression = Number | String | Boolean | Null | Variable | Unary | Binary | Call
+@dataclass(frozen=True)
+class ListLiteral:
+    """Elements evaluated into a fresh list, in source order."""
+
+    bracket: Token
+    elements: tuple["Expression", ...]
+
+
+@dataclass(frozen=True)
+class Index:
+    """A zero-based list access at its opening bracket."""
+
+    collection: "Expression"
+    bracket: Token
+    index: "Expression"
+
+
+Expression = (
+    Number | String | Boolean | Null | Variable | Unary | Binary | Call | ListLiteral | Index
+)
 
 
 @dataclass(frozen=True)
@@ -82,6 +101,14 @@ class AssignmentStatement:
     """Replace the nearest visible binding after evaluating its value."""
 
     name: Token
+    value: Expression
+
+
+@dataclass(frozen=True)
+class IndexAssignmentStatement:
+    """Write to a captured list/index after successful RHS evaluation."""
+
+    target: Index
     value: Expression
 
 
@@ -137,7 +164,7 @@ class CallStatement:
 
 Statement = (
     LetStatement | AssignmentStatement | ShowStatement | IfStatement | WhileStatement
-    | FunctionStatement | ReturnStatement | CallStatement
+    | FunctionStatement | ReturnStatement | CallStatement | IndexAssignmentStatement
 )
 
 

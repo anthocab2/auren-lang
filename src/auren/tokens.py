@@ -38,6 +38,8 @@ class TokenType(Enum):
     SLASH = auto()
     LEFT_PAREN = auto()
     RIGHT_PAREN = auto()
+    LEFT_BRACKET = auto()
+    RIGHT_BRACKET = auto()
     COMMA = auto()
 
     NEWLINE = auto()
