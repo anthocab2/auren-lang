@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="359" viewBox="0 0 1120 359" role="img" aria-labelledby="title desc">
+  <title id="title">Retry example: captured CLI output</title>
+  <desc id="desc">The first request succeeds. Its retry succeeds without taking another item. A different request fails. Remaining stock: zero. The text on the right is an explanation, not terminal output.</desc>
+  <style>
+    text { font-family: "DejaVu Sans", Arial, sans-serif; fill: #f5f8ff; }
+    .mono { font-family: "DejaVu Sans Mono", "Courier New", monospace; }
+    .bold { font-weight: 700; }
+    .muted { fill: #bbcadf; }
+    .mint { fill: #65efd1; }
+    .iris { fill: #c5b6ff; }
+    .amber { fill: #ffcc83; }
+  </style>
+  <rect width="1120" height="359" rx="18" fill="#0b172a"/>
+  <path d="M0 66H1120 M550 154V328" stroke="#31435e" stroke-width="1.5"/>
+  <g fill="#65efd1"><circle cx="36" cy="33" r="6"/><path d="M59 27l7 6-7 6" fill="none" stroke="#65efd1" stroke-width="3"/></g>
+  <text x="85" y="40" font-size="19" class="mono muted" text-anchor="start">Auren   /   CLI transcript</text>
+  <text x="1082" y="40" font-size="20" class="mono mint" text-anchor="end">exit 0</text>
+  <text x="34" y="114" font-size="24" class="mono mint" text-anchor="start">$</text>
+  <text x="68" y="114" font-size="24" class="mono" text-anchor="start">PYTHONPATH=src python3 -m auren run examples/retry.aur</text>
+  <text x="35" y="163" font-size="16" class="mono muted" text-anchor="start">STDOUT</text>
+  <text x="580" y="163" font-size="16" class="mono muted" text-anchor="start">WHAT IT MEANS</text>
+  <text x="35" y="205" font-size="25" class="mono mint" text-anchor="start">true</text>
+  <text x="580" y="204" font-size="21" class="" text-anchor="start">ID 0 takes the last unit.</text>
+  <text x="35" y="246" font-size="25" class="mono mint" text-anchor="start">true</text>
+  <text x="580" y="245" font-size="21" class="" text-anchor="start">Retrying ID 0 keeps the same result.</text>
+  <text x="35" y="287" font-size="25" class="mono amber" text-anchor="start">false</text>
+  <text x="580" y="286" font-size="21" class="" text-anchor="start">ID 1 cannot reserve a unit.</text>
+  <text x="35" y="328" font-size="25" class="mono mint" text-anchor="start">0</text>
+  <text x="580" y="327" font-size="21" class="" text-anchor="start">No stock remains.</text>
+</svg>

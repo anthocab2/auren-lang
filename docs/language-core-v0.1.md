@@ -7,9 +7,11 @@ functions, calls, parameters, returns, null, and call-depth diagnostics.
 AUR-005 added decimal and string literals, string operations, and strictly
 boolean short-circuit logic. AUR-006 adds reference lists, indexed reads and
 writes, and the native functions `len` and `append`.
-Auren is a general-purpose language with a future focus on 2D games through
-an existing library. Building a game engine is not a goal. Arcade and
-pygame-ce remain candidates pending evaluation; neither is a dependency.
+
+This reference describes the implemented language. See the
+[architecture note](architecture.md) for the proposed work on verifiable changes.
+Application domains such as backend workflows and games are examples,
+not built-in services or dependencies.
 
 ## Syntax
 
@@ -579,9 +581,10 @@ These limits do not fully bound CPU/memory and are not a security sandbox.
 
 The CLI reads the requested path as UTF-8 without changing the working
 directory. Relative paths are resolved against the caller's directory.
+If you already use a virtual environment, activate it first (for example,
+`source .venv/bin/activate` on Linux or macOS). This is optional.
 
 ```bash
-source .venv/bin/activate
 PYTHONPATH=src python -m auren --help
 PYTHONPATH=src python -m auren run examples/health.aur
 ```
@@ -614,8 +617,9 @@ Missing files, directories, and invalid UTF-8 produce a readable input
 error on stderr and exit code 1, without a fabricated source location.
 Argument errors use argparse's help and nonzero exit status. `--help`
 succeeds with code 0. Unexpected implementation errors are not broadly
-suppressed. This interpreter is not a security sandbox or a resource
-limiter for untrusted programs.
+suppressed. Deeply nested input can exhaust Python's recursion limit during
+parsing, before the interpreter's step budget applies. This interpreter is
+not a security sandbox or a resource limiter for untrusted programs.
 
 ## Interpreter API and Verification
 

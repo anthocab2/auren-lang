@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="258" viewBox="0 0 1120 258" role="img" aria-labelledby="title desc">
+  <title id="title">Auren</title>
+  <desc id="desc">An experimental programming language. A stylized A and a branching family of lines illustrate alternative paths through the same program.</desc>
+  <style>
+    text { font-family: "DejaVu Sans", Arial, sans-serif; fill: #f5f8ff; }
+    .mono { font-family: "DejaVu Sans Mono", "Courier New", monospace; }
+    .bold { font-weight: 700; }
+    .muted { fill: #bbcadf; }
+    .mint { fill: #65efd1; }
+    .iris { fill: #c5b6ff; }
+    .amber { fill: #ffcc83; }
+  </style>
+  <defs>
+    <linearGradient id="bg" x2="1" y2=".3"><stop stop-color="#091528"/><stop offset="1" stop-color="#152446"/></linearGradient>
+    <linearGradient id="wave"><stop stop-color="#7feedd" stop-opacity="0"/><stop offset=".28" stop-color="#5eefd2"/><stop offset=".74" stop-color="#93adff"/><stop offset="1" stop-color="#c9a4fe"/></linearGradient>
+    <linearGradient id="fold" x1="0" x2="1" y2="1"><stop stop-color="#a8fff0"/><stop offset="1" stop-color="#3bd9bb"/></linearGradient>
+    <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="12" cy="12" r="1" fill="#91a5d8" opacity=".17"/></pattern>
+  </defs>
+  <rect width="1120" height="258" rx="22" fill="url(#bg)"/>
+  <rect x="492" width="628" height="258" rx="22" fill="url(#dots)"/>
+  <g transform="translate(112 0) scale(.9 1)" fill="none" stroke="url(#wave)" stroke-width="1.55">
+    <path d="M495 225 C640 245 655 20 787 78 S930 336 1120 95" opacity="0.83"/>
+    <path d="M495 221 C640 239 655 26 787 82 S930 322 1120 99" opacity="0.82"/>
+    <path d="M495 217 C640 233 655 32 787 86 S930 308 1120 103" opacity="0.81"/>
+    <path d="M495 213 C640 227 655 38 787 90 S930 294 1120 107" opacity="0.78"/>
+    <path d="M495 209 C640 221 655 44 787 94 S930 280 1120 111" opacity="0.74"/>
+    <path d="M495 205 C640 215 655 50 787 98 S930 266 1120 115" opacity="0.69"/>
+    <path d="M495 201 C640 209 655 56 787 102 S930 252 1120 119" opacity="0.63"/>
+    <path d="M495 197 C640 203 655 62 787 106 S930 238 1120 123" opacity="0.57"/>
+    <path d="M495 193 C640 197 655 68 787 110 S930 224 1120 127" opacity="0.51"/>
+    <path d="M495 189 C640 191 655 74 787 114 S930 210 1120 131" opacity="0.45"/>
+    <path d="M495 185 C640 185 655 80 787 118 S930 196 1120 135" opacity="0.39"/>
+    <path d="M495 181 C640 179 655 86 787 122 S930 182 1120 139" opacity="0.34"/>
+    <path d="M495 177 C640 173 655 92 787 126 S930 168 1120 143" opacity="0.29"/>
+    <path d="M495 173 C640 167 655 98 787 130 S930 154 1120 147" opacity="0.25"/>
+    <path d="M495 169 C640 161 655 104 787 134 S930 140 1120 151" opacity="0.23"/>
+    <path d="M495 165 C640 155 655 110 787 138 S930 126 1120 155" opacity="0.21"/>
+    <path d="M495 161 C640 149 655 116 787 142 S930 112 1120 159" opacity="0.21"/>
+    <path d="M495 157 C640 143 655 122 787 146 S930 98 1120 163" opacity="0.22"/>
+    <path d="M495 153 C640 137 655 128 787 150 S930 84 1120 167" opacity="0.24"/>
+    <path d="M495 149 C640 131 655 134 787 154 S930 70 1120 171" opacity="0.27"/>
+    <path d="M495 145 C640 125 655 140 787 158 S930 56 1120 175" opacity="0.32"/>
+    <path d="M495 141 C640 119 655 146 787 162 S930 42 1120 179" opacity="0.37"/>
+    <path d="M495 137 C640 113 655 152 787 166 S930 28 1120 183" opacity="0.42"/>
+    <path d="M495 133 C640 107 655 158 787 170 S930 14 1120 187" opacity="0.49"/>
+    <path d="M495 129 C640 101 655 164 787 174 S930 0 1120 191" opacity="0.55"/>
+    <path d="M495 125 C640 95 655 170 787 178 S930 -14 1120 195" opacity="0.61"/>
+    <path d="M495 121 C640 89 655 176 787 182 S930 -28 1120 199" opacity="0.67"/>
+  </g>
+  <path d="M52 145 L100 47 H124 L77 145 Z" fill="url(#fold)"/>
+  <path d="M124 47 L172 145 H145 L111 74 Z" fill="#a39af7"/>
+  <path d="M90 145 L112 100 L134 145 Z" fill="#effbff"/>
+  <text x="193" y="142" font-size="92" class="bold" text-anchor="start">Auren</text>
+  <text x="54" y="199" font-size="23" class="muted" text-anchor="start">An experimental programming language</text>
+</svg>
