@@ -4,8 +4,9 @@ The core implements an interpreter for basic values and a CLI for `.aur`
 files. AUR-002 added scoped conditionals; AUR-003 added reassignment, while
 loops, and an optional shared execution step budget. AUR-004 added top-level
 functions, calls, parameters, returns, null, and call-depth diagnostics.
-AUR-005 adds decimal and string literals, string operations, and strictly
-boolean short-circuit logic.
+AUR-005 added decimal and string literals, string operations, and strictly
+boolean short-circuit logic. AUR-006 adds reference lists, indexed reads and
+writes, and the native functions `len` and `append`.
 Auren is a general-purpose language with a future focus on 2D games through
 an existing library. Building a game engine is not a goal. Arcade and
 pygame-ce remain candidates pending evaluation; neither is a dependency.
@@ -19,7 +20,8 @@ statement   = "let" IDENTIFIER "=" expression | assignment | "show" expression
             | conditional | loop | "return" expression? | call_statement
 function    = "function" IDENTIFIER "(" parameters? ")" NEWLINE block "end"
 parameters  = IDENTIFIER ("," IDENTIFIER)*
-assignment  = IDENTIFIER "=" expression
+assignment  = IDENTIFIER "=" expression | indexed_target "=" expression
+indexed_target = postfix
 conditional = "if" expression NEWLINE block ("else" NEWLINE block)? "end"
 loop        = "while" expression NEWLINE block "end"
 block       = NEWLINE* (statement NEWLINE+)*
@@ -31,14 +33,23 @@ comparison_expression = addition (comparison addition)?
 comparison  = "==" | "!=" | "<" | "<=" | ">" | ">="
 addition    = term (("+" | "-") term)*
 term        = unary (("*" | "/") unary)*
-unary       = ("+" | "-") unary | call
-call        = primary ("(" arguments? ")")*
-call_statement = primary ("(" arguments? ")")+
+unary       = ("+" | "-") unary | postfix
+postfix     = primary (call_suffix | index_suffix)*
+call_suffix = "(" arguments? ")"
+index_suffix = "[" expression "]"
+call_statement = postfix
+list_literal = "[" arguments? "]"
 arguments   = expression ("," expression)*
-primary     = NUMBER | STRING | "true" | "false" | "null" | IDENTIFIER | "(" expression ")"
+primary     = NUMBER | STRING | "true" | "false" | "null" | list_literal
+            | IDENTIFIER | "(" expression ")"
 NUMBER      = DIGIT+ ("." DIGIT+)?
 DIGIT       = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9"
 ```
+
+An `indexed_target` must have an index as its outermost AST node after grouping;
+a `call_statement` must have a call as its outermost AST node. Other expression
+statements and assignment targets are rejected. Calls and indexes may alternate
+in one postfix chain, evaluated left to right with equal precedence.
 
 EOF above marks the end of input; it is not a source keyword. The last
 statement may end at EOF instead of a newline. Blank lines are ignored.
@@ -67,10 +78,11 @@ Assignment remains a statement, never an expression; `show x = 1` and
 
 ## Values and Arithmetic
 
-Values are integers, floats, strings, booleans, null, or function values.
+Values are integers, floats, strings, booleans, null, reference lists, or
+Auren/native function values.
 Boolean literals are `true` and `false`; the null literal is `null`.
 Despite Python's bool/int relationship, Auren treats booleans as a separate
-type and never coerces them to numbers. Calls have the highest precedence,
+type and never coerces them to numbers. Calls and indexing share the highest precedence,
 followed by unary signs, then multiplication and division,
 followed by addition and subtraction, comparisons, `not`, `and`, and `or`
 (from tightest to loosest). Arithmetic and binary logical operators of equal
@@ -99,7 +111,7 @@ range, including rounded results, underflow, and infinity. For example,
 There is no decimal-exact numeric type. `show` uses
 Python's numeric string representation for numbers, lowercase `true` or `false`
 for booleans and `null` for null, and appends exactly one newline.
-Showing a function value is an Auren error; no Python representation is emitted.
+Showing a list or function value is an Auren error; no Python representation is emitted.
 Floating-point arithmetic has the host Python float's precision and range;
 there are no exact decimal or arbitrary-precision float guarantees.
 If an operation raises a floating-point conversion overflow, Auren reports
@@ -150,13 +162,13 @@ returned using the existing binding and call rules.
 ## Boolean Logic and Short Circuit
 
 Precedence from lowest to highest is `or`, `and`, `not`, comparisons,
-addition/subtraction, multiplication/division, unary signs, and calls.
+addition/subtraction, multiplication/division, unary signs, and postfix calls/indexes.
 `not` can repeat: `not not true` is `true`. Thus `not 1 < 2` means
 `not (1 < 2)`, and `true or false and false` is `true`.
 Comparison chains remain syntax errors, including inside logical expressions.
 
 All three operators require actual booleans; numbers, strings (including the
-empty string), null, and functions never use Python truthiness. `not` checks
+empty string), lists, null, and functions never use Python truthiness. `not` checks
 its operand and returns the opposite boolean.
 
 `and` and `or` evaluate left to right, once per selected operand. A non-boolean
@@ -226,10 +238,12 @@ two numbers, two strings, two booleans, or two null values.
 `null == null` is `true`;
 `null != null` is `false`. Mixing null with any other type, or a boolean
 with a number, is a runtime error. Functions do not support equality, including
-comparison with themselves. Strings cannot compare for equality with any
+comparison with themselves; this includes native functions. Lists never support
+equality, even with themselves or another type. Strings cannot compare for equality with any
 other type. Ordering requires numbers. Arithmetic requires numbers except for
 `string + string` concatenation. Booleans, null, and functions are rejected by
-both unary signs and all binary arithmetic operators.
+both unary signs and all binary arithmetic operators. Lists also reject all
+arithmetic and ordering operations, without traversing their contents.
 
 ```text
 let health = 100
@@ -274,7 +288,7 @@ before failing with division by zero, `x = that_function()` raises the error
 and `x` remains `99`. A failed right-hand side without side effects leaves
 the old value unchanged. Assigning an unknown name is an error at that
 assignment's identifier. Values may change between
-numbers, strings, booleans, null, and functions; operations and conditions
+numbers, strings, booleans, null, lists, and functions; operations and conditions
 still enforce their existing type rules.
 
 ```text
@@ -335,11 +349,12 @@ discarded. Bare non-call expressions are not statements. Calls bind before
 unary signs; parentheses can select a callee, and returned functions may be
 called immediately, for example `identity(subtract)(20, 5)`.
 
-Every invocation creates parameter bindings and function locals over the
-current run's global environment. It never reads the caller's parameters,
+Every Auren invocation creates parameter bindings and function locals over
+the current run's globals and native base scope. It never reads caller parameters,
 locals, branch scope, or loop scope. Nested blocks inside a function see
-that function's local bindings and then globals. Parameters and locals can
-shadow globals; assignment updates the nearest visible binding. A function
+that function's local bindings, then globals, then the native base scope.
+Parameters and locals can shadow globals; assignment updates the nearest
+visible user binding; original native bindings cannot be assigned. A function
 may recursively call itself or other functions already declared at call time.
 A function declared earlier may refer to a global registered later, provided
 that registration executes before the invocation that reads it.
@@ -354,6 +369,121 @@ Null prints as `null`. It is not a number, boolean condition, or ordered
 value. It supports only equality/inequality with another null. Functions
 support no arithmetic, ordering, equality, or direct output; their values can
 still be stored and passed to calls.
+
+## Lists, Indexing, and Indexed Writes
+
+A list literal is `[]` or `[expression, ...]`. It has no trailing comma and
+uses the existing single-line expression rules. Elements are evaluated once
+from left to right. Each evaluation allocates a new list, including repeated
+evaluations of the same AST in loop iterations, function calls, or runs.
+Elements may be heterogeneous, including nested lists and function values.
+
+Assignment, passing arguments, and returns share the list reference rather
+than copying its elements. Mutation through an alias is visible through all
+aliases. Cycles are allowed, for example `let xs = []` followed by
+`append(xs, xs)`. Length and indexing inspect only the immediate list and do
+not recursively traverse cycles. Lists reject arithmetic, ordering, equality,
+and direct `show`. No Python list equality or representation is used.
+
+`xs[index]` evaluates its collection first and index second, once each.
+The collection must be a list and the index's exact type must be integer;
+booleans, all floats (even `0.0`), strings, null, lists, and functions are
+invalid indices. Valid indices satisfy `0 <= index < len(xs)`. Negative or
+out-of-range indices are runtime errors. Strings cannot be indexed. Slices
+and named/key-based indexing are not supported.
+
+Calls and indexes chain at the same postfix precedence, left to right:
+`matrix[0][1]`, `get_items()[0]`, and `functions[0](items)` are supported.
+Every access-validation error points to that access's opening bracket.
+Failures while evaluating a collection or index expression retain the
+expression's original diagnostic; outer accesses do not replace it.
+
+An indexed assignment is a statement. It evaluates the target collection,
+then the index, once each, and validates list type, integer type, and bounds
+before evaluating its right-hand side. The captured list remains the target
+even if index evaluation or the RHS reassigns its original name. This also
+applies to nested targets such as `matrix[0][1] = value` or a target obtained
+from a call. Only a successful RHS is written to the captured slot. If it
+fails, that final write is omitted; effects of target/index/RHS evaluation,
+including mutations of that same slot, remain. There is no rollback.
+
+Indexed writes and reads report validation errors at the relevant opening
+bracket. An indexed write counts as one instruction; literals and reads
+add no expression steps. Calls inside elements, targets, indices, or the
+RHS keep their ordinary invocation and body charges. Entire literals and
+indices still parse in skipped branches and short-circuit operands.
+
+## Native Functions and Base Scope
+
+The minimal native interface dispatches only `len` and `append`. They are
+ordinary identifier bindings, not lexer keywords. It exposes no arbitrary
+Python calls, attributes, imports, or packages.
+
+| Native | Arguments | Result and effect |
+| --- | --- | --- |
+| `len(items)` | Exactly one list | Its integer length; no mutation |
+| `append(items, value)` | Exactly two; first must be a list | Appends any value by reference; returns null |
+
+Native function values may be assigned to aliases, stored in lists, passed
+as arguments, and returned. As with Auren functions, the callee evaluates
+first, then every argument once from left to right before callable/arity
+validation. Native type validation follows arity validation. A wrong arity
+or type is an Auren error at the call's opening parenthesis, without
+displaying internal host values. Arguments' completed effects remain.
+
+Native bindings live in a separate base scope below globals. Declarations
+and parameters may shadow them, subject to ordinary same-scope duplicate
+rules. Assignment updates the nearest visible user binding, but cannot
+replace an original base native; a protected-binding error points to the
+assignment's identifier and occurs before RHS evaluation. An initializer
+such as `let len = len` may read the native before creating the shadow.
+
+An Auren function resolves its own parameters/locals and nested local
+blocks, then current-run globals, then natives. It never resolves caller
+locals. Each run recreates the original native base, even after failure,
+and discards all prior globals, aliases, and list bindings.
+
+After argument, arity, and type checks succeed, a native invocation consumes
+one existing invocation step before returning or mutating. It has no Auren
+body, no return-instruction charge, and no Auren call-depth slot. A native
+call statement also consumes its ordinary instruction step. Everything
+shares the run's budget. Skipped calls consume nothing and cannot mutate.
+
+Native errors retain any active Auren call chain, whose frames describe
+Auren bodies, not native bodies. The same prohibitions on arithmetic,
+ordering, equality, conditions, and direct `show` apply to all functions,
+including natives. Errors expose no Python traceback or object representation.
+
+`examples/inventory.aur`:
+
+```text
+let inventory = ["sword", "potion"]
+append(inventory, "key")
+inventory[1] = "shield"
+let i = 0
+while i < len(inventory)
+    show inventory[i]
+    i = i + 1
+end
+```
+
+It prints exactly `"sword\nshield\nkey\n"`, with empty stderr and exit 0.
+With `--max-steps 20` it succeeds; with 19 it preserves all three lines but
+fails at the final condition's `len` invocation (line 5, column 14).
+
+| Inventory work | Steps |
+| --- | ---: |
+| Two declarations | 2 |
+| Append call statement | 1 |
+| Indexed write | 1 |
+| While entry | 1 |
+| Four condition checks | 4 |
+| Three show instructions | 3 |
+| Three counter assignments | 3 |
+| Five native invocations (append and four len calls) | 5 |
+| Total | 20 |
+
+Dictionaries, `for`, modules, methods, and graphics are not included.
 
 ## Execution Step Budget
 
@@ -375,7 +505,10 @@ a final false result. An `if` condition is part of its instruction, with
 no separate check charge. Function declarations and executed returns are
 instructions. A call statement is also an instruction. A valid invocation
 adds one step before body entry, after evaluating arguments and validating
-callee, arity, and depth. Other expression evaluation adds no steps.
+callee, arity, and depth for Auren calls. A valid native invocation costs
+one step after its arity/type checks, with no Auren body or depth slot.
+An indexed write is one instruction. Literals and reads add no expression
+steps. Other expression evaluation adds no steps.
 Short-circuit operators do not charge expression steps or charge skipped calls.
 Calls never reset the budget. Falling off a body adds no return-instruction
 step; an explicit bare return does.
@@ -403,7 +536,8 @@ When no steps remain, attempting the next instruction or check raises
 `AurenRuntimeError` with `Step limit exceeded` and a source location.
 A loop/check points to its `while` keyword, an `if` instruction to its
 keyword, a declaration/assignment to its name, a return to its keyword,
-and a show/call instruction to its expression's token. Invocation budget
+an indexed write to its final target bracket, and a show/call instruction
+to its expression's token. Invocation budget
 failures point to the call's opening parenthesis. The CLI adds the file
 path and exits nonzero without
 a Python traceback. Prior output is retained. Every `run` resets both its
@@ -472,7 +606,9 @@ example.aur: Division by zero at line 1, column 8.
 - Malformed decimal and string literals report their offending source location.
 - A non-boolean condition points to its `if` or `while` keyword.
 - Comparison chains point to the second comparison operator.
-- An assignment to an undeclared name points to the assignment's identifier.
+- An assignment to an undeclared name or protected native points to its identifier.
+- Index validation errors point to the relevant opening bracket.
+- Native arity/type errors point to the call's opening parenthesis.
 
 Missing files, directories, and invalid UTF-8 produce a readable input
 error on stderr and exit code 1, without a fabricated source location.

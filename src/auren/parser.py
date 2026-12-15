@@ -10,6 +10,9 @@ from auren.ast_nodes import (
     Null,
     ReturnStatement,
     IfStatement,
+    Index,
+    IndexAssignmentStatement,
+    ListLiteral,
     Expression,
     LetStatement,
     Number,
@@ -120,9 +123,14 @@ class Parser:
             TokenType.IDENTIFIER, TokenType.LEFT_PAREN, TokenType.NUMBER,
             TokenType.TRUE, TokenType.FALSE, TokenType.NULL,
             TokenType.PLUS, TokenType.MINUS, TokenType.STRING, TokenType.NOT,
+            TokenType.LEFT_BRACKET,
         ):
             start = self.peek()
             expression = self.expression()
+            if self.match(TokenType.EQUAL):
+                if not isinstance(expression, Index):
+                    raise self.error(self.previous(), "Invalid assignment target")
+                return IndexAssignmentStatement(expression, self.expression())
             if isinstance(expression, Call):
                 return CallStatement(expression)
             if isinstance(expression, Variable):
@@ -268,23 +276,41 @@ class Parser:
         return self.call()
 
     def call(self) -> Expression:
-        """Calls bind more tightly than unary signs and may be chained."""
+        """Calls and indexes share postfix precedence, chaining left to right."""
 
         expression = self.primary()
-        while self.match(TokenType.LEFT_PAREN):
-            paren = self.previous()
-            arguments = []
-            if not self.check(TokenType.RIGHT_PAREN):
-                while True:
-                    arguments.append(self.expression())
-                    if not self.match(TokenType.COMMA):
-                        break
-            self.consume(TokenType.RIGHT_PAREN, "Expected ')' after arguments")
-            expression = Call(expression, paren, tuple(arguments))
-        return expression
+        while True:
+            if self.match(TokenType.LEFT_PAREN):
+                paren = self.previous()
+                arguments = []
+                if not self.check(TokenType.RIGHT_PAREN):
+                    while True:
+                        arguments.append(self.expression())
+                        if not self.match(TokenType.COMMA):
+                            break
+                self.consume(TokenType.RIGHT_PAREN, "Expected ')' after arguments")
+                expression = Call(expression, paren, tuple(arguments))
+            elif self.match(TokenType.LEFT_BRACKET):
+                bracket = self.previous()
+                index = self.expression()
+                self.consume(TokenType.RIGHT_BRACKET, "Expected ']' after index")
+                expression = Index(expression, bracket, index)
+            else:
+                return expression
 
     def primary(self) -> Expression:
         """Parse numbers, names, and parenthesized expressions."""
+
+        if self.match(TokenType.LEFT_BRACKET):
+            bracket = self.previous()
+            elements = []
+            if not self.check(TokenType.RIGHT_BRACKET):
+                while True:
+                    elements.append(self.expression())
+                    if not self.match(TokenType.COMMA):
+                        break
+            self.consume(TokenType.RIGHT_BRACKET, "Expected ']' after list elements")
+            return ListLiteral(bracket, tuple(elements))
 
         if self.match(TokenType.NULL):
             return Null(self.previous())

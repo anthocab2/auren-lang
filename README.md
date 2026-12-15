@@ -12,7 +12,7 @@ through an existing library. Auren is not a project to build its own game engine
 ## See it run
 
 The CLI runs source through a lexer, parser/AST, and an interpreter for
-numbers, strings, booleans, null, functions, conditionals, and loops.
+numbers, strings, booleans, null, reference lists, functions, conditionals, and loops.
 From the checkout root, with Python 3.10 or newer available as `python`:
 
 **Linux / macOS**
@@ -49,13 +49,14 @@ Implemented:
 - `let` declarations, reassignment, `show` output, and comparisons.
 - Scoped `if/else/end` and `while/end` blocks.
 - Top-level functions, positional parameters, calls, and early returns.
+- Mutable reference lists, zero-based index reads/writes, and native `len`/`append`.
 - An optional shared execution step budget and a call-depth limit (default 64).
 - A CLI to execute UTF-8 source files, with controlled source and input errors.
 - Automated lexer, parser, interpreter, and real CLI subprocess tests.
 
 Auren executes programs with functions, null, conditionals, reassignment,
 and while loops. It is not a complete language and cannot run games yet.
-Collections, modules, and graphics are not implemented. No performance
+Dictionaries, modules, and graphics are not implemented. No performance
 claims have been established.
 
 ## Run a Program
@@ -101,12 +102,13 @@ directory, or may be absolute. The CLI does not change that directory.
   not write its result. Side effects from functions evaluated along the way
   remain; there is no rollback. Without such effects, the old value is unchanged.
 - `show expression` prints one value and a newline; booleans print as `true` or
-  `false` and null as `null`. Showing a function directly is an error.
+  `false` and null as `null`. Showing a function or list directly is an error.
 - Numeric literals use ASCII digits: integers or decimals such as `0.5` and
   `100.0`. Exponents, `.5`, and `1.` are rejected. Signs remain unary operators.
   Names use ASCII letters, digits, and underscores and cannot start with a digit.
   Indentation has no meaning.
-- Calls bind most tightly, followed by unary `+` and `-`, then `*` and `/`,
+- Calls and list indexing share the tightest precedence and chain left to right,
+  followed by unary `+` and `-`, then `*` and `/`,
   then `+` and `-`, comparisons, `not`, `and`, and finally `or`.
   Binary operators at the same precedence associate left to right;
   parentheses override precedence.
@@ -122,7 +124,7 @@ directory, or may be absolute. The CLI does not change that directory.
   `null != null` is `false`.
   Mixing null with another type or booleans with numbers is an error.
   Strings cannot mix with other types in equality. Arithmetic requires numbers,
-  except that `string + string` concatenates. Functions never support equality.
+  except that `string + string` concatenates. Functions and lists never support equality.
 - `if` requires a boolean and executes only the selected branch. `else` is
   optional; `end` closes each block. Nesting is supported; indentation is visual.
 - Each branch has a local scope: it can read and shadow outer names, but its
@@ -286,8 +288,8 @@ there are no defaults, named arguments, nested function declarations, or closure
 Calls can appear in expressions or as statements. A function can be aliased,
 passed as an argument, or returned as a value. The callee is evaluated first,
 then arguments exactly once from left to right; callable/arity validation follows
-argument evaluation. Arity is exact. Every call creates its own parameters and
-locals over the current program's global environment, never its caller's locals.
+argument evaluation. Arity is exact. Every Auren call creates its own parameters and locals over
+the current program's globals and native base scope, never its caller's locals.
 Calls may recurse or invoke other functions already registered at that time.
 
 `return expression` immediately leaves the call, including from inside an
@@ -307,6 +309,72 @@ a body and released on returns or errors. Embedding code may set
 `Interpreter(max_call_depth=N)` with a positive integer; the CLI uses 64.
 Auren does not change Python's recursion limit. New runs reset globals, active
 calls, and the step budget. These limits do not make execution a sandbox.
+
+## Lists and Inventory
+
+`examples/inventory.aur`:
+
+```text
+let inventory = ["sword", "potion"]
+append(inventory, "key")
+inventory[1] = "shield"
+let i = 0
+while i < len(inventory)
+    show inventory[i]
+    i = i + 1
+end
+```
+
+```bash
+PYTHONPATH=src python -m auren run examples/inventory.aur
+```
+
+Exact output, with empty stderr and exit 0:
+
+```text
+sword
+shield
+key
+```
+
+`[]` and `[expression, ...]` create fresh lists; trailing commas are rejected.
+Elements evaluate once from left to right and may have different types or
+be nested lists. Assignment, arguments, and returns share the same reference.
+Cycles are allowed. Lists do not support arithmetic, ordering, equality, or
+direct `show`; neither contents nor host representations are rendered.
+
+`xs[index]` reads a zero-based element. Only lists accept indexing and only
+actual integers are valid indices; booleans, floats, negative indices, and
+out-of-range indices are errors at the opening bracket. Calls and indices
+chain left to right, as in `get_items()[0]` or `matrix[0][1]`. Strings, slices,
+and named/key access are not supported.
+
+`xs[index] = expression` evaluates the target, then the index, once each.
+Both are validated before evaluating the RHS. It captures the target list
+even if the index or RHS reassigns its name. The final write happens only
+after a successful RHS; prior mutations and other effects are not rolled
+back. Nested targets work the same way.
+
+`len(list)` returns an integer length. `append(list, value)` mutates the list
+and returns null. They have exact arities of one and two and explicit type
+checks. These native function values can be aliased, passed, and returned.
+They live in a separate base scope below globals: declarations and parameters
+may shadow them, but assignment cannot change an original native binding.
+Auren functions see their own locals, globals, then natives; caller locals
+remain invisible. Every run restores the two original natives.
+
+A valid native invocation consumes the existing invocation step and has no
+Auren body or call-depth slot. Arguments evaluate before arity/type validation;
+types are checked before charging the valid invocation. Native failures point
+to the call's opening parenthesis and retain active Auren call chains. All
+function operation restrictions also apply to natives. Dispatch is limited to
+these two operations, without arbitrary Python access.
+
+List literals and reads add no expression steps; calls inside them keep their
+normal charges. An indexed write consumes one instruction. The inventory
+example needs exactly 20 steps, including the final false condition's `len`
+call. At 19 it keeps all three output lines and reports step exhaustion.
+Short-circuited calls neither mutate a list nor consume invocation steps.
 
 ## Development Setup and Tests
 
@@ -335,6 +403,7 @@ In PowerShell, set `$env:PYTHONPATH = "src"` and run
 - `examples/health_loop.aur`: reassignment and while-loop example.
 - `examples/damage_function.aur`: parameters, calls, and early return.
 - `examples/basic_values.aur`: decimals, strings, and short-circuit logic.
+- `examples/inventory.aur`: lists, indexed writes, and native operations.
 - `tests/`: automated tests using Python's built-in `unittest`.
 
 ## Future Work
@@ -365,7 +434,8 @@ Execution and test commands are in [See it run](#see-it-run) and
 
 The tests cover lexing, parsing, numeric and boolean interpretation, branch
 scopes, conditionals, reassignment, loops, functions, null, decimal and string
-literals, short-circuit logic, step/depth limits, and real CLI processes.
+literals, short-circuit logic, lists, indexed writes, protected natives,
+step/depth limits, and real CLI processes.
 Parsing source produces an AST; the interpreter evaluates that AST, and the CLI
 executes UTF-8 source files. The health example prints `75` followed by a newline,
 with empty stderr and exit code 0. This milestone adds no third-party dependencies.
