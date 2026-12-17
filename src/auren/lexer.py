@@ -1,5 +1,6 @@
 """Convert Auren source code into tokens."""
 
+from auren.diagnostics import DiagnosticError, SourceLocation, diagnostic
 from auren.tokens import Token, TokenType
 
 
@@ -40,7 +41,7 @@ SYMBOLS = {
 }
 
 
-class LexerError(Exception):
+class LexerError(DiagnosticError):
     """Report an invalid character with its source location."""
 
 
@@ -99,9 +100,10 @@ def tokenize(source: str) -> list[Token]:
             column += 1
             while index < len(source) and source[index] != '"':
                 if source[index] == "\n":
-                    raise LexerError(
-                        f"Physical newline in string at line {line}, column {column}."
-                    )
+                    raise LexerError(diagnostic(
+                        "AUR-LEX-STRING-NEWLINE", "Physical newline in string",
+                        SourceLocation(line, column),
+                    ))
                 if source[index] == "\\":
                     escape_column = column
                     index += 1
@@ -109,20 +111,22 @@ def tokenize(source: str) -> list[Token]:
                     if index == len(source):
                         break
                     if source[index] == "\n":
-                        raise LexerError(
-                            f"Physical newline in string at line {line}, column {column}."
-                        )
+                        raise LexerError(diagnostic(
+                            "AUR-LEX-STRING-NEWLINE", "Physical newline in string",
+                            SourceLocation(line, column),
+                        ))
                     if source[index] not in '"\\nrt':
-                        raise LexerError(
-                            f"Unknown string escape {source[index]!r} "
-                            f"at line {line}, column {escape_column}."
-                        )
+                        raise LexerError(diagnostic(
+                            "AUR-LEX-STRING-ESCAPE", f"Unknown string escape {source[index]!r}",
+                            SourceLocation(line, escape_column), escape=source[index],
+                        ))
                 index += 1
                 column += 1
             if index == len(source):
-                raise LexerError(
-                    f"Unterminated string at line {line}, column {start_column}."
-                )
+                raise LexerError(diagnostic(
+                    "AUR-LEX-STRING-UNTERMINATED", "Unterminated string",
+                    SourceLocation(line, start_column),
+                ))
             index += 1
             column += 1
             tokens.append(Token(TokenType.STRING, source[start:index], line, start_column))
@@ -137,17 +141,18 @@ def tokenize(source: str) -> list[Token]:
                 index += 1
                 column += 1
                 if index == len(source) or not is_digit(source[index]):
-                    raise LexerError(
-                        f"Expected digits after decimal point "
-                        f"at line {line}, column {column}."
-                    )
+                    raise LexerError(diagnostic(
+                        "AUR-LEX-DECIMAL-DIGITS", "Expected digits after decimal point",
+                        SourceLocation(line, column),
+                    ))
                 while index < len(source) and is_digit(source[index]):
                     index += 1
                     column += 1
             if index < len(source) and source[index] in "eE":
-                raise LexerError(
-                    f"Exponents are not supported at line {line}, column {column}."
-                )
+                raise LexerError(diagnostic(
+                    "AUR-LEX-EXPONENT-UNSUPPORTED", "Exponents are not supported",
+                    SourceLocation(line, column),
+                ))
 
             tokens.append(
                 Token(
@@ -187,10 +192,10 @@ def tokenize(source: str) -> list[Token]:
             column += 1
             continue
 
-        raise LexerError(
-            f"Unexpected character {character!r} "
-            f"at line {line}, column {column}."
-        )
+        raise LexerError(diagnostic(
+            "AUR-LEX-INVALID-CHARACTER", f"Unexpected character {character!r}",
+            SourceLocation(line, column), character=character,
+        ))
 
     tokens.append(Token(TokenType.EOF, "", line, column))
     return tokens

@@ -24,6 +24,7 @@ from auren.ast_nodes import (
     Variable,
     WhileStatement,
 )
+from auren.diagnostics import Detail, DiagnosticError, SourceLocation, diagnostic
 from auren.tokens import Token, TokenType
 
 
@@ -34,7 +35,7 @@ COMPARISONS = (
 )
 
 
-class ParserError(Exception):
+class ParserError(DiagnosticError):
     """Report invalid syntax with its source location."""
 
 
@@ -67,10 +68,7 @@ class Parser:
                 continue
 
             if not self.check(TokenType.EOF):
-                raise self.error(
-                    self.peek(),
-                    "Expected a newline after the statement",
-                )
+                raise self.expected(TokenType.NEWLINE, "Expected a newline after the statement")
 
         return Program(tuple(statements))
 
@@ -80,14 +78,18 @@ class Parser:
         if self.match(TokenType.FUNCTION):
             if not top_level:
                 raise self.error(
-                    self.previous(), "Function declarations are only allowed at top level"
+                    "AUR-PARSE-FUNCTION-NOT-TOP-LEVEL", self.previous(),
+                    "Function declarations are only allowed at top level",
                 )
             return self.function_statement()
 
         if self.match(TokenType.RETURN):
             keyword = self.previous()
             if not self.function_depth:
-                raise self.error(keyword, "Return is only allowed inside a function")
+                raise self.error(
+                    "AUR-PARSE-RETURN-OUTSIDE-FUNCTION", keyword,
+                    "Return is only allowed inside a function",
+                )
             value = None
             if self.peek().type not in (TokenType.NEWLINE, TokenType.EOF):
                 value = self.expression()
@@ -129,17 +131,24 @@ class Parser:
             expression = self.expression()
             if self.match(TokenType.EQUAL):
                 if not isinstance(expression, Index):
-                    raise self.error(self.previous(), "Invalid assignment target")
+                    raise self.error(
+                        "AUR-PARSE-INVALID-ASSIGNMENT-TARGET", self.previous(),
+                        "Invalid assignment target",
+                    )
                 return IndexAssignmentStatement(expression, self.expression())
             if isinstance(expression, Call):
                 return CallStatement(expression)
             if isinstance(expression, Variable):
-                raise self.error(self.peek(), "Expected '=' after assignment name")
-            raise self.error(start, "Only calls may be used as expression statements")
+                raise self.expected(TokenType.EQUAL, "Expected '=' after assignment name")
+            raise self.error(
+                "AUR-PARSE-EXPRESSION-STATEMENT", start,
+                "Only calls may be used as expression statements",
+            )
 
         raise self.error(
-            self.peek(),
+            "AUR-PARSE-EXPECTED-STATEMENT", self.peek(),
             "Expected 'let', 'show', 'if', 'while', 'function', 'return', an assignment, or a call",
+            actual_token=self.peek().type.name,
         )
 
     def function_statement(self) -> FunctionStatement:
@@ -153,7 +162,11 @@ class Parser:
             while True:
                 parameter = self.consume(TokenType.IDENTIFIER, "Expected a parameter name")
                 if parameter.lexeme in names:
-                    raise self.error(parameter, f"Duplicate parameter {parameter.lexeme!r}")
+                    raise self.error(
+                        "AUR-PARSE-DUPLICATE-PARAMETER", parameter,
+                        f"Duplicate parameter {parameter.lexeme!r}",
+                        name=parameter.lexeme,
+                    )
                 names.add(parameter.lexeme)
                 parameters.append(parameter)
                 if not self.match(TokenType.COMMA):
@@ -203,7 +216,7 @@ class Parser:
             if self.match(TokenType.NEWLINE):
                 continue
             if not self.check(TokenType.EOF):
-                raise self.error(self.peek(), "Expected a newline after the statement")
+                raise self.expected(TokenType.NEWLINE, "Expected a newline after the statement")
         return tuple(statements)
 
     def expression(self) -> Expression:
@@ -239,7 +252,10 @@ class Parser:
             operator = self.previous()
             expression = Binary(expression, operator, self.addition())
             if self.peek().type in COMPARISONS:
-                raise self.error(self.peek(), "Chained comparisons are not supported")
+                raise self.error(
+                    "AUR-PARSE-CHAINED-COMPARISON", self.peek(),
+                    "Chained comparisons are not supported",
+                )
         return expression
 
     def addition(self) -> Expression:
@@ -335,7 +351,11 @@ class Parser:
             )
             return expression
 
-        raise self.error(self.peek(), "Expected an expression")
+        raise self.error(
+            "AUR-PARSE-EXPECTED-EXPRESSION", self.peek(),
+            "Expected an expression",
+            actual_token=self.peek().type.name,
+        )
 
     def match(self, *types: TokenType) -> bool:
         """Consume the current token if its type matches."""
@@ -353,7 +373,7 @@ class Parser:
         if self.check(token_type):
             return self.advance()
 
-        raise self.error(self.peek(), message)
+        raise self.expected(token_type, message)
 
     def check(self, token_type: TokenType) -> bool:
         """Check the current token without consuming it."""
@@ -380,9 +400,13 @@ class Parser:
 
         return self.tokens[self.current - 1]
 
-    def error(self, token: Token, message: str) -> ParserError:
-        """Build an error containing a line and column."""
-
-        return ParserError(
-            f"{message} at line {token.line}, column {token.column}."
+    def expected(self, token_type: TokenType, message: str) -> ParserError:
+        token = self.peek()
+        return self.error(
+            "AUR-PARSE-EXPECTED-TOKEN", token, message,
+            expected_tokens=(token_type.name,), actual_token=token.type.name,
         )
+
+    @staticmethod
+    def error(code: str, token: Token, message: str, **details: Detail) -> ParserError:
+        return ParserError(diagnostic(code, message, SourceLocation.at(token), **details), token)

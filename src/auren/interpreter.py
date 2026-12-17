@@ -1,7 +1,7 @@
 """Evaluate the Auren AST independently of files and the CLI."""
 
 from collections import ChainMap
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import sys
 from typing import TextIO
 
@@ -28,6 +28,9 @@ from auren.ast_nodes import (
     Unary,
     Variable,
     WhileStatement,
+)
+from auren.diagnostics import (
+    CallFrame, Detail, Diagnostic, DiagnosticError, SourceLocation, diagnostic, render_call_chain,
 )
 from auren.tokens import Token, TokenType
 
@@ -65,27 +68,37 @@ class _ReturnSignal(Exception):
         self.value = value
 
 
-class AurenRuntimeError(Exception):
-    """An execution error at a token in the user's source."""
+def _value_type(value: Value) -> str:
+    """Use Auren type names without inspecting potentially cyclic values."""
+    if isinstance(value, (FunctionValue, NativeFunctionValue)):
+        return "function"
+    if isinstance(value, ListValue):
+        return "list"
+    return {int: "integer", float: "float", str: "string",
+            bool: "boolean", type(None): "null"}[type(value)]
 
-    def __init__(self, message: str, token: Token):
+
+class AurenRuntimeError(DiagnosticError):
+    """Preserve legacy token and frame access for embedders."""
+
+    def __init__(self, message: str | Diagnostic, token: Token):
         self.call_chain: tuple[tuple[str, Token], ...] = ()
-        self.token = token
-        self.line = token.line
-        self.column = token.column
-        super().__init__(
-            f"{message} at line {self.line}, column {self.column}."
-        )
+        super().__init__(message, token)
+
+    @classmethod
+    def at(cls, code: str, message: str, token: Token, **details: Detail) -> "AurenRuntimeError":
+        return cls(diagnostic(code, message, SourceLocation.at(token), **details), token)
+
+    def attach_chain(self, stack: list[tuple[str, Token]]) -> None:
+        if not self.call_chain:
+            self.call_chain = tuple(stack)
+            if self.diagnostic is not None:
+                frames = tuple(CallFrame(name, token) for name, token in stack)
+                self.diagnostic = replace(self.diagnostic, call_chain=frames)
 
     def __str__(self) -> str:
-        message = super().__str__()
-        if not self.call_chain:
-            return message
-        frames = "\n".join(
-            f"  {name} at line {token.line}, column {token.column}."
-            for name, token in self.call_chain
-        )
-        return message + "\nAuren call chain (outermost first):\n" + frames
+        frames = tuple(CallFrame(name, token) for name, token in self.call_chain)
+        return super().__str__() + render_call_chain(frames)
 
 
 class Interpreter:
@@ -135,7 +148,11 @@ class Interpreter:
         if isinstance(statement, FunctionStatement):
             name = statement.name.lexeme
             if name in environment.maps[0]:
-                raise AurenRuntimeError(f"Name {name!r} is already declared", statement.name)
+                raise AurenRuntimeError.at(
+                    "AUR-RUN-DUPLICATE-NAME",
+                    f"Name {name!r} is already declared", statement.name,
+                    name=name,
+                )
             environment[name] = FunctionValue(statement)
             return
 
@@ -158,19 +175,27 @@ class Interpreter:
             for scope in environment.maps:
                 if name in scope:
                     if scope is self._natives:
-                        raise AurenRuntimeError(
-                            f"Cannot assign to native name {name!r}", statement.name
+                        raise AurenRuntimeError.at(
+                            "AUR-RUN-PROTECTED-NAME",
+                            f"Cannot assign to native name {name!r}", statement.name,
+                            name=name,
                         )
                     value = self._evaluate(statement.value, environment)
                     scope[name] = value
                     return
-            raise AurenRuntimeError(f"Undefined variable {name!r}", statement.name)
+            raise AurenRuntimeError.at(
+                "AUR-RUN-UNDEFINED-NAME",
+                f"Undefined variable {name!r}", statement.name,
+                name=name,
+            )
 
         if isinstance(statement, LetStatement):
             name = statement.name.lexeme
             if name in environment.maps[0]:
-                raise AurenRuntimeError(
-                    f"Variable {name!r} is already declared", statement.name
+                raise AurenRuntimeError.at(
+                    "AUR-RUN-DUPLICATE-NAME",
+                    f"Variable {name!r} is already declared", statement.name,
+                    name=name,
                 )
             environment[name] = self._evaluate(statement.value, environment)
             return
@@ -180,8 +205,10 @@ class Interpreter:
                 self._consume_step(statement.keyword)
                 condition = self._evaluate(statement.condition, environment)
                 if type(condition) is not bool:
-                    raise AurenRuntimeError(
-                        "While condition must be a boolean", statement.keyword
+                    raise AurenRuntimeError.at(
+                        "AUR-RUN-CONDITION-TYPE",
+                        "While condition must be a boolean", statement.keyword,
+                        construct="while", actual_type=_value_type(condition),
                     )
                 if not condition:
                     return
@@ -192,8 +219,10 @@ class Interpreter:
         if isinstance(statement, IfStatement):
             condition = self._evaluate(statement.condition, environment)
             if type(condition) is not bool:
-                raise AurenRuntimeError(
-                    "If condition must be a boolean", statement.keyword
+                raise AurenRuntimeError.at(
+                    "AUR-RUN-CONDITION-TYPE",
+                    "If condition must be a boolean", statement.keyword,
+                    construct="if", actual_type=_value_type(condition),
                 )
             branch = statement.then_branch if condition else statement.else_branch
             local = environment.new_child()
@@ -204,12 +233,16 @@ class Interpreter:
         if isinstance(statement, ShowStatement):
             value = self._evaluate(statement.expression, environment)
             if isinstance(value, ListValue):
-                raise AurenRuntimeError(
-                    "Cannot show a list value", self._location_token(statement.expression)
+                raise AurenRuntimeError.at(
+                    "AUR-RUN-SHOW-UNSUPPORTED",
+                    "Cannot show a list value", self._location_token(statement.expression),
+                    actual_type="list",
                 )
             if isinstance(value, (FunctionValue, NativeFunctionValue)):
-                raise AurenRuntimeError(
-                    "Cannot show a function value", self._location_token(statement.expression)
+                raise AurenRuntimeError.at(
+                    "AUR-RUN-SHOW-UNSUPPORTED",
+                    "Cannot show a function value", self._location_token(statement.expression),
+                    actual_type="function",
                 )
             try:
                 if value is None:
@@ -217,7 +250,8 @@ class Interpreter:
                 else:
                     rendered = str(value).lower() if type(value) is bool else str(value)
             except ValueError:
-                raise AurenRuntimeError(
+                raise AurenRuntimeError.at(
+                    "AUR-LIMIT-INTEGER-OUTPUT",
                     "Integer result exceeds the output conversion limit",
                     self._location_token(statement.expression),
                 ) from None
@@ -231,7 +265,11 @@ class Interpreter:
 
         if self._steps_remaining is not None:
             if self._steps_remaining == 0:
-                raise AurenRuntimeError("Step limit exceeded", token)
+                raise AurenRuntimeError.at(
+                    "AUR-LIMIT-STEPS",
+                    "Step limit exceeded", token,
+                    limit=self.max_steps,
+                )
             self._steps_remaining -= 1
 
     @classmethod
@@ -290,15 +328,18 @@ class Interpreter:
             try:
                 return int(expression.token.lexeme)
             except ValueError:
-                raise AurenRuntimeError(
-                    "Integer literal exceeds the conversion limit", expression.token
+                raise AurenRuntimeError.at(
+                    "AUR-LIMIT-INTEGER-LITERAL",
+                    "Integer literal exceeds the conversion limit", expression.token,
                 ) from None
 
         if isinstance(expression, Variable):
             name = expression.name.lexeme
             if name not in environment:
-                raise AurenRuntimeError(
-                    f"Undefined variable {name!r}", expression.name
+                raise AurenRuntimeError.at(
+                    "AUR-RUN-UNDEFINED-NAME",
+                    f"Undefined variable {name!r}", expression.name,
+                    name=name,
                 )
             return environment[name]
 
@@ -306,12 +347,19 @@ class Interpreter:
             operand = self._evaluate(expression.operand, environment)
             if expression.operator.type == TokenType.NOT:
                 if type(operand) is not bool:
-                    raise AurenRuntimeError(
-                        "Logical 'not' requires a boolean", expression.operator
+                    raise AurenRuntimeError.at(
+                        "AUR-RUN-LOGICAL-TYPE",
+                        "Logical 'not' requires a boolean", expression.operator,
+                        operator="not", operand="operand", actual_type=_value_type(operand),
                     )
                 return not operand
             if type(operand) not in (int, float):
-                raise AurenRuntimeError("Arithmetic requires numbers", expression.operator)
+                raise AurenRuntimeError.at(
+                    "AUR-RUN-ARITHMETIC-TYPE",
+                    "Arithmetic requires numbers", expression.operator,
+                    operator=expression.operator.lexeme,
+                    operand_types=(_value_type(operand),),
+                )
             if expression.operator.type == TokenType.PLUS:
                 return +operand
             if expression.operator.type == TokenType.MINUS:
@@ -323,43 +371,68 @@ class Interpreter:
             operator = expression.operator.type
             if operator in (TokenType.AND, TokenType.OR):
                 if type(left) is not bool:
-                    raise AurenRuntimeError(
+                    raise AurenRuntimeError.at(
+                        "AUR-RUN-LOGICAL-TYPE",
                         f"Logical {expression.operator.lexeme!r} requires booleans",
                         expression.operator,
+                        operator=expression.operator.lexeme,
+                        operand="left", actual_type=_value_type(left),
                     )
                 if (operator == TokenType.AND and not left
                         or operator == TokenType.OR and left):
                     return left
                 right = self._evaluate(expression.right, environment)
                 if type(right) is not bool:
-                    raise AurenRuntimeError(
+                    raise AurenRuntimeError.at(
+                        "AUR-RUN-LOGICAL-TYPE",
                         f"Logical {expression.operator.lexeme!r} requires booleans",
                         expression.operator,
+                        operator=expression.operator.lexeme,
+                        operand="right", actual_type=_value_type(right),
                     )
                 return right
             right = self._evaluate(expression.right, environment)
             has_non_number = type(left) not in (int, float) or type(right) not in (int, float)
             if operator in (TokenType.EQUAL_EQUAL, TokenType.BANG_EQUAL):
                 if isinstance(left, ListValue) or isinstance(right, ListValue):
-                    raise AurenRuntimeError("Lists do not support equality", expression.operator)
+                    raise AurenRuntimeError.at(
+                        "AUR-RUN-EQUALITY-UNSUPPORTED",
+                        "Lists do not support equality", expression.operator,
+                        operator=expression.operator.lexeme,
+                        operand_types=(_value_type(left), _value_type(right)),
+                    )
                 if (isinstance(left, (FunctionValue, NativeFunctionValue))
                         or isinstance(right, (FunctionValue, NativeFunctionValue))):
-                    raise AurenRuntimeError("Functions do not support equality", expression.operator)
+                    raise AurenRuntimeError.at(
+                        "AUR-RUN-EQUALITY-UNSUPPORTED",
+                        "Functions do not support equality", expression.operator,
+                        operator=expression.operator.lexeme,
+                        operand_types=(_value_type(left), _value_type(right)),
+                    )
                 if type(left) is str or type(right) is str:
                     if type(left) is not str or type(right) is not str:
-                        raise AurenRuntimeError(
-                            "String equality requires two strings", expression.operator
+                        raise AurenRuntimeError.at(
+                            "AUR-RUN-EQUALITY-TYPE",
+                            "String equality requires two strings", expression.operator,
+                            operator=expression.operator.lexeme,
+                            operand_types=(_value_type(left), _value_type(right)),
                         )
                     return left == right if operator == TokenType.EQUAL_EQUAL else left != right
                 if left is None or right is None:
                     if left is not None or right is not None:
-                        raise AurenRuntimeError(
-                            "Null equality requires two null values", expression.operator
+                        raise AurenRuntimeError.at(
+                            "AUR-RUN-EQUALITY-TYPE",
+                            "Null equality requires two null values", expression.operator,
+                            operator=expression.operator.lexeme,
+                            operand_types=(_value_type(left), _value_type(right)),
                         )
                     return operator == TokenType.EQUAL_EQUAL
                 if (type(left) is bool) != (type(right) is bool):
-                    raise AurenRuntimeError(
-                        "Equality requires two numbers or two booleans", expression.operator
+                    raise AurenRuntimeError.at(
+                        "AUR-RUN-EQUALITY-TYPE",
+                        "Equality requires two numbers or two booleans", expression.operator,
+                        operator=expression.operator.lexeme,
+                        operand_types=(_value_type(left), _value_type(right)),
                     )
                 return left == right if operator == TokenType.EQUAL_EQUAL else left != right
             if operator in (
@@ -367,7 +440,12 @@ class Interpreter:
                 TokenType.GREATER, TokenType.GREATER_EQUAL,
             ):
                 if has_non_number:
-                    raise AurenRuntimeError("Ordering requires numbers", expression.operator)
+                    raise AurenRuntimeError.at(
+                        "AUR-RUN-ORDERING-TYPE",
+                        "Ordering requires numbers", expression.operator,
+                        operator=expression.operator.lexeme,
+                        operand_types=(_value_type(left), _value_type(right)),
+                    )
                 if operator == TokenType.LESS:
                     return left < right
                 if operator == TokenType.LESS_EQUAL:
@@ -378,7 +456,12 @@ class Interpreter:
             if operator == TokenType.PLUS and type(left) is str and type(right) is str:
                 return left + right
             if has_non_number:
-                raise AurenRuntimeError("Arithmetic requires numbers", expression.operator)
+                raise AurenRuntimeError.at(
+                    "AUR-RUN-ARITHMETIC-TYPE",
+                    "Arithmetic requires numbers", expression.operator,
+                    operator=expression.operator.lexeme,
+                    operand_types=(_value_type(left), _value_type(right)),
+                )
             try:
                 if operator == TokenType.PLUS:
                     return left + right
@@ -388,14 +471,16 @@ class Interpreter:
                     return left * right
                 if operator == TokenType.SLASH:
                     if right == 0:
-                        raise AurenRuntimeError(
-                            "Division by zero", expression.operator
+                        raise AurenRuntimeError.at(
+                            "AUR-RUN-DIVISION-BY-ZERO",
+                            "Division by zero", expression.operator,
                         )
                     return left / right
             except OverflowError:
-                raise AurenRuntimeError(
-                    "Numeric operation exceeds the floating-point range",
-                    expression.operator,
+                raise AurenRuntimeError.at(
+                    "AUR-RUN-FLOAT-RANGE",
+                    "Numeric operation exceeds the floating-point range", expression.operator,
+                    operator=expression.operator.lexeme,
                 ) from None
             raise ValueError(f"Unsupported binary operator: {expression.operator}")
 
@@ -409,11 +494,23 @@ class Interpreter:
         target = self._evaluate(expression.collection, environment)
         index = self._evaluate(expression.index, environment)
         if not isinstance(target, ListValue):
-            raise AurenRuntimeError("Indexing requires a list", expression.bracket)
+            raise AurenRuntimeError.at(
+                "AUR-RUN-INDEX-NOT-LIST",
+                "Indexing requires a list", expression.bracket,
+                actual_type=_value_type(target),
+            )
         if type(index) is not int:
-            raise AurenRuntimeError("List index must be an integer", expression.bracket)
+            raise AurenRuntimeError.at(
+                "AUR-RUN-INDEX-TYPE",
+                "List index must be an integer", expression.bracket,
+                actual_type=_value_type(index),
+            )
         if index < 0 or index >= len(target.items):
-            raise AurenRuntimeError("List index out of range", expression.bracket)
+            raise AurenRuntimeError.at(
+                "AUR-RUN-INDEX-RANGE",
+                "List index out of range", expression.bracket,
+                length=len(target.items),
+            )
         return target, index
 
     def _invoke_native(
@@ -423,7 +520,11 @@ class Interpreter:
 
         target = arguments[0]
         if not isinstance(target, ListValue):
-            raise AurenRuntimeError(f"Native {native.name!r} requires a list", token)
+            raise AurenRuntimeError.at(
+                "AUR-RUN-NATIVE-TYPE",
+                f"Native {native.name!r} requires a list", token,
+                native=native.name, argument=1, expected_type="list", actual_type=_value_type(target),
+            )
         self._consume_step(token)
         if native.name == "len":
             return len(target.items)
@@ -436,21 +537,29 @@ class Interpreter:
         """Validate after evaluation, then dispatch a native or enter an Auren body."""
 
         if not isinstance(callee, (FunctionValue, NativeFunctionValue)):
-            raise AurenRuntimeError("Value is not callable", call.paren)
+            raise AurenRuntimeError.at(
+                "AUR-RUN-NOT-CALLABLE",
+                "Value is not callable", call.paren,
+                actual_type=_value_type(callee),
+            )
         arity = (
             callee.arity if isinstance(callee, NativeFunctionValue)
             else len(callee.declaration.parameters)
         )
         if len(arguments) != arity:
-            raise AurenRuntimeError(
-                f"Expected {arity} arguments but got {len(arguments)}", call.paren
+            raise AurenRuntimeError.at(
+                "AUR-RUN-ARITY",
+                f"Expected {arity} arguments but got {len(arguments)}", call.paren,
+                expected_arity=arity, actual_arity=len(arguments),
             )
         if isinstance(callee, NativeFunctionValue):
             return self._invoke_native(callee, arguments, call.paren)
         declaration = callee.declaration
         if len(self._call_stack) >= self.max_call_depth:
-            raise AurenRuntimeError(
-                f"Maximum call depth of {self.max_call_depth} exceeded", call.paren
+            raise AurenRuntimeError.at(
+                "AUR-LIMIT-CALL-DEPTH",
+                f"Maximum call depth of {self.max_call_depth} exceeded", call.paren,
+                limit=self.max_call_depth,
             )
         self._consume_step(call.paren)
         local = {parameter.lexeme: value
@@ -463,12 +572,14 @@ class Interpreter:
         except _ReturnSignal as returned:
             return returned.value
         except AurenRuntimeError as error:
-            if not error.call_chain:
-                error.call_chain = tuple(self._call_stack)
+            error.attach_chain(self._call_stack)
             raise
         except RecursionError:
-            error = AurenRuntimeError("Host recursion limit reached during call", call.paren)
-            error.call_chain = tuple(self._call_stack)
+            error = AurenRuntimeError.at(
+                "AUR-LIMIT-HOST-RECURSION", "Host recursion limit reached during call",
+                call.paren, operation="call",
+            )
+            error.attach_chain(self._call_stack)
             raise error from None
         finally:
             self._call_stack.pop()

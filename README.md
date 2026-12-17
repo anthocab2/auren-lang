@@ -69,7 +69,9 @@ PYTHONPATH=src python3 -m auren run examples/health.aur
 
 ## Architecture
 
-![Execution through the CLI, lexer, parser and interpreter. Structured diagnostics come next. Comparing versions is a separate proposal.](docs/assets/architecture.svg)
+The diagram records the AUR-006 design. AUR-007A diagnostics are now available.
+
+![AUR-006 execution through the CLI, lexer, parser and interpreter.](docs/assets/architecture.svg)
 
 The parser builds an abstract syntax tree (AST). The interpreter walks that
 tree directly. There is no bytecode compiler, native backend or integrated
@@ -80,11 +82,16 @@ explains the boundaries, open decisions and acceptance criteria for a pilot.
 | --- | --- |
 | Implemented | Numbers, strings, booleans, null, lists, variables, conditions, loops, functions, indexing, `len` and `append`. |
 | Implemented | UTF-8 file runner, source locations, call chains, optional step budget and a call-depth limit. |
-| Next: AUR-007A | Consistent structured diagnostics with an optional JSON format. |
+| Implemented | [Structured diagnostics v1](docs/diagnostics-v1.md) with optional JSON on stderr. |
 | Proposed | Compare a baseline and a candidate against explicit expectations. A difference is not automatically a bug. |
 
 Backend workflows and game progression are possible test cases. Auren
 does not include a web framework, graphics library or game engine.
+
+For machine-readable errors, add `--diagnostics-format json` to `run`.
+Human text remains the default. A successful run leaves stderr empty.
+The [diagnostics reference](docs/diagnostics-v1.md) covers exit codes and
+supersedes the AUR-006 description of CLI failures.
 
 ## Execution limits
 
@@ -123,6 +130,6 @@ Anthony Caban — [anthocab2](https://github.com/anthocab2)
 The commands above run the checked-in programs and tests. The [health example](examples/health.aur)
 writes `75` and a newline to stdout, leaves stderr empty and exits with code 0.
 The retry transcript was captured on Linux with CPython 3.12.16.
-The diagrams describe the implementation and label proposed work separately.
+The architecture diagram preserves the roadmap as of AUR-006.
 
 Documentation review assisted by Codex; this note makes no claim about authorship of earlier code.
