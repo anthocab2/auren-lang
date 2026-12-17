@@ -1,12 +1,14 @@
 """Command-line entry point for running UTF-8 Auren source files."""
 
 import argparse
+from contextlib import suppress
 from pathlib import Path
 import sys
 
-from auren.interpreter import AurenRuntimeError, Interpreter
-from auren.lexer import LexerError, tokenize
-from auren.parser import Parser, ParserError
+from auren.diagnostics import Diagnostic, DiagnosticError, diagnostic, render_human, render_json
+from auren.interpreter import Interpreter
+from auren.lexer import tokenize
+from auren.parser import Parser
 
 
 def positive_steps(value: str) -> int:
@@ -21,7 +23,69 @@ def positive_steps(value: str) -> int:
     return steps
 
 
-def main(argv: list[str] | None = None) -> int:
+class _ProgramOutput:
+    """Classify only errors from the actual output stream, not arbitrary OSErrors."""
+
+    @staticmethod
+    def write(text: str) -> int:
+        try:
+            written = sys.stdout.write(text)
+            if written != len(text):
+                raise OSError("Short write")
+            return written
+        except (OSError, ValueError) as error:
+            raise DiagnosticError(_write_failure(error)) from None
+
+
+def _write_failure(error: Exception) -> Diagnostic:
+    number = error.errno if isinstance(error, OSError) else None
+    return diagnostic("AUR-IO-WRITE-FAILED", "Cannot write program output", errno=number)
+
+
+def _flush_stdout(standalone: bool) -> Diagnostic | None:
+    # Buffering may defer an output error until flush. A standalone process
+    # must not retry a failed flush at shutdown and replace status 1 with 120.
+    try:
+        sys.stdout.flush()
+    except (OSError, ValueError) as error:
+        if standalone:
+            with suppress(OSError, ValueError):
+                sys.stdout.close()
+        return _write_failure(error)
+    return None
+
+
+def _run(args: argparse.Namespace) -> Diagnostic | None:
+    try:
+        source = Path(args.path).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        message = "cannot read UTF-8 source"
+        if args.diagnostics_format == "human":
+            message += f": {error}"
+        if isinstance(error, UnicodeDecodeError):
+            return diagnostic("AUR-IO-INVALID-UTF8", message, encoding="utf-8")
+        return diagnostic("AUR-IO-READ-FAILED", message, errno=error.errno)
+
+    try:
+        operation = "tokenize"
+        tokens = tokenize(source)
+        operation = "parse"
+        program = Parser(tokens).parse()
+        operation = "interpret"
+        Interpreter(output=_ProgramOutput(), max_steps=args.max_steps).run(program)
+    except DiagnosticError as error:
+        if error.diagnostic is None:
+            raise
+        return error.diagnostic
+    except RecursionError:
+        return diagnostic(
+            "AUR-LIMIT-HOST-RECURSION", "Host recursion limit reached",
+            operation=operation,
+        )
+    return None
+
+
+def main(argv: list[str] | None = None, *, standalone: bool = False) -> int:
     """Parse arguments and return a process exit code."""
 
     parser = argparse.ArgumentParser(
@@ -34,19 +98,31 @@ def main(argv: list[str] | None = None) -> int:
         "--max-steps", type=positive_steps, default=None, metavar="N",
         help="limit instruction and while-check steps (positive integer; default: unlimited)",
     )
+    run.add_argument(
+        "--diagnostics-format", choices=("human", "json"), default="human",
+        help="format a run failure on stderr (default: human)",
+    )
     args = parser.parse_args(argv)
 
+    # Usage errors and process control stay outside the internal fault handler.
     try:
-        source = Path(args.path).read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError) as error:
-        print(f"{args.path}: cannot read UTF-8 source: {error}", file=sys.stderr)
-        return 1
-
+        try:
+            result = _run(args)
+        finally:
+            delivery_error = _flush_stdout(standalone)
+        result = delivery_error or result
+        if result is None:
+            return 0
+        record = (render_json(result, args.path) if args.diagnostics_format == "json"
+                  else render_human(result, args.path))
+    except Exception:
+        result = diagnostic("AUR-INTERNAL-FAULT", "Internal Auren error")
+        record = (render_json(result, args.path) if args.diagnostics_format == "json"
+                  else result.message)
     try:
-        program = Parser(tokenize(source)).parse()
-        Interpreter(max_steps=args.max_steps).run(program)
-    except (LexerError, ParserError, AurenRuntimeError) as error:
-        print(f"{args.path}: {error}", file=sys.stderr)
-        return 1
-
-    return 0
+        sys.stderr.write(record + "\n")
+        sys.stderr.flush()
+    except (OSError, ValueError):
+        # A broken diagnostic channel cannot carry a second diagnostic.
+        pass
+    return 3 if result.phase == "internal" else 1
